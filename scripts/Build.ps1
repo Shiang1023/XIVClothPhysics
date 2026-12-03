@@ -12,7 +12,7 @@ $stage=Join-Path $PWD 'dist/stage'
 if(Test-Path $stage){Remove-Item -LiteralPath $stage -Recurse -Force}
 dotnet build src/XIVClothPhysics/XIVClothPhysics.csproj -c Release "-p:DalamudLibPath=$lib" -o $stage
 if($LASTEXITCODE -ne 0){throw 'Build failed; no package generated'}
-$m=Get-Content (Join-Path $stage 'XIVClothPhysics.json') -Raw | ConvertFrom-Json
+$m=Get-Content -LiteralPath (Join-Path $stage 'XIVClothPhysics.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if($m.DalamudApiLevel -ne 13){throw 'Manifest API mismatch'}
 $actual=[System.Reflection.AssemblyName]::GetAssemblyName((Join-Path $stage 'XIVClothPhysics.dll')).Version.ToString()
 if($actual -ne $m.AssemblyVersion){throw "Assembly version mismatch: $actual"}

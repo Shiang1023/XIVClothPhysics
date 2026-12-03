@@ -1,0 +1,41 @@
+name: API13 package (manual, no publication)
+on:
+  workflow_dispatch:
+    inputs:
+      sdk_url:
+        description: 'Verified Taiwan API13 public SDK ZIP (HTTPS GitHub release URL)'
+        required: true
+        type: string
+      sdk_sha256:
+        description: 'Expected SHA256 of SDK ZIP'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Download and check API13 SDK
+        shell: pwsh
+        env:
+          SDK_URL: ${{ inputs.sdk_url }}
+          SDK_SHA: ${{ inputs.sdk_sha256 }}
+        run: |
+          if($env:SDK_URL -notmatch '^https://github\.com/[^/]+/[^/]+/releases/download/[^/]+/[^/]+\.zip$'){throw 'Use a GitHub release ZIP URL'}
+          if($env:SDK_SHA -notmatch '^[0-9a-fA-F]{64}$'){throw 'Expected SHA256 required'}
+          Invoke-WebRequest -Uri $env:SDK_URL -OutFile sdk.zip
+          if((Get-FileHash sdk.zip -Algorithm SHA256).Hash -ne $env:SDK_SHA){throw 'SDK checksum mismatch'}
+          Expand-Archive sdk.zip -DestinationPath sdk
+          $candidates=@(Get-ChildItem sdk -Filter Dalamud.dll -Recurse | Where-Object { Test-Path (Join-Path $_.DirectoryName 'Dalamud.Bindings.ImGui.dll') })
+          if($candidates.Count -ne 1){throw 'Expected exactly one SDK directory'}
+          ./scripts/Build.ps1 -DalamudLibPath $candidates[0].DirectoryName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: API13-preview-package
+          path: dist/*.zip
+          if-no-files-found: error

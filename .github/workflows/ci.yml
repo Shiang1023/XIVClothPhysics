@@ -1,0 +1,17 @@
+name: Physics smoke tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: dotnet run --project tests/Cloth.Smoke -c Release
+      - name: Validate repository stays unpublished
+        run: python -c "import json; assert json.load(open('repo.json')) == []"

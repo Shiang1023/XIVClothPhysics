@@ -2,7 +2,7 @@
   "Author": "Shiang1023",
   "Name": "XIV Cloth Physics - Preview",
   "InternalName": "XIVClothPhysics",
-  "AssemblyVersion": "0.2.1.0",
+  "AssemblyVersion": "0.2.2.0",
   "DalamudApiLevel": 13,
   "ApplicableVersion": "any",
   "Punchline": "Read-only cloth physics preview",

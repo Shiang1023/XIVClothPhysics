@@ -1,0 +1,16 @@
+{
+  "Author": "Shiang1023",
+  "Name": "XIV Cloth Physics - Preview",
+  "InternalName": "XIVClothPhysics",
+  "AssemblyVersion": "0.2.1.0",
+  "DalamudApiLevel": 13,
+  "ApplicableVersion": "any",
+  "Punchline": "Read-only cloth physics preview",
+  "Description": "Experimental synthetic cloth solver and read-only local movement diagnostic. No equipment deformation. /xivcloth",
+  "RepoUrl": "https://github.com/Shiang1023/XIVClothPhysics",
+  "LoadPriority": 0,
+  "Tags": [
+    "physics",
+    "preview"
+  ]
+}

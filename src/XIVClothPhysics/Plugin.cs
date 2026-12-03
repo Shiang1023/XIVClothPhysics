@@ -23,7 +23,9 @@ public sealed class Plugin : IDalamudPlugin {
     readonly Cloth cloth=new();
     readonly SkeletonProbe bones=new();
     readonly PostPhysicsProbe postPhysics;
-    bool postProbeEnabled;
+    bool postProbeEnabled,postWriteConsent;
+    float postOffset=.03f;
+    int postSide;
     bool skirtOnly;
     bool probeEnabled,sideView,english;
     bool followSkeleton,bodyReady,collisionViewSide,showColliders=true;
@@ -61,7 +63,7 @@ public sealed class Plugin : IDalamudPlugin {
         try {
             var player=objects.LocalPlayer;
             if(!postProbeEnabled||!client.IsLoggedIn||player==null){postPhysics.Stop();postProbeEnabled=false;}
-            else if(!postPhysics.UpdateTarget(player.Address,now))postProbeEnabled=false;
+            else if(!postPhysics.UpdateTarget(player.Address,now,postSide,postOffset))postProbeEnabled=false;
             if(!probeEnabled||!client.IsLoggedIn||player==null)bones.Clear();
             else if(now>=nextProbe){nextProbe=now+.1; bones.Sample(player.Address);}
             hasPlayer=client.IsLoggedIn&&player!=null;
@@ -93,9 +95,9 @@ public sealed class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){postPhysics.Stop();postProbeEnabled=false;run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.4 - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.5 - Preview",ref open);try{if(!draw)return;
         ImGui.Checkbox("English UI",ref english);
-        ImGui.TextUnformatted(T("唯讀骨骼診斷：本版停用衣物寫回","Read-only bone diagnostics: garment writeback disabled"));
+        ImGui.TextUnformatted(T("布料預覽 + 原生物理後短時間寫回實驗","Cloth preview + short post-physics write experiment"));
         ImGui.TextUnformatted(T($"更新頻率: {(frameMs>0?1000/frameMs:0):F1} Hz | 解算: {solverMs:F3} ms | 子步: {substeps}",$"Update rate: {(frameMs>0?1000/frameMs:0):F1} Hz | Solver: {solverMs:F3} ms | Substeps: {substeps}"));
         ImGui.TextUnformatted(status=="Root position and yaw available"?T("角色位置與轉向可讀取",status):status);ImGui.TextUnformatted(T($"本機角色: {hasPlayer} | 地圖: {zone} | 轉向: {yaw:F2}",$"Local player: {hasPlayer} | Zone: {zone} | yaw: {yaw:F2}"));
         ImGui.TextUnformatted(T($"速度: {speed.Length():F2} m/s | 垂直: {speed.Y:F2}",$"Speed: {speed.Length():F2} m/s | vertical: {speed.Y:F2}"));
@@ -198,29 +200,26 @@ public sealed class Plugin : IDalamudPlugin {
     }
     void DrawPostPhysics(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.4C3：模型空間同步診斷","V0.4C3: model-space sync diagnostics"));
-        ImGui.TextWrapped(T("觀察台服 SyncModelSpace 原函式，僅取樣本機基礎骨架的相符姿勢。不主動同步、不寫入骨骼。Hook 仍有相容性及崩潰風險。","Observe natural SyncModelSpace calls matching local base poses. No forced sync or pose writes. Hook compatibility/crash risk remains."));
-        ImGui.Checkbox(T("啟用模型空間同步診斷（10 秒）","Enable model-space sync diagnostic (10s)"),ref postProbeEnabled);
-        ImGui.TextUnformatted(postPhysics.Status);
-        ImGui.TextUnformatted($"Calls: {postPhysics.Calls} | Matched local: {postPhysics.Matched}");
-        ImGui.TextUnformatted($"Samples: {postPhysics.Samples} | Skipped: {postPhysics.Skipped}");
-        ImGui.TextUnformatted($"Before OK: {postPhysics.BeforeOk} | After OK: {postPhysics.AfterOk}");
-        ImGui.TextUnformatted($"Framework OK: {postPhysics.FrameworkOk}/{postPhysics.FrameworkAttempts}");
-        void ShowCapture(string label,PostPhysicsProbe.CaptureResult c){
-            ImGui.TextWrapped(label+": "+c.Reason);
-            if(c.Value is { } v){
-                ImGui.TextUnformatted($"Pose: {v.Pose} | {v.Space} | Bones: {v.Count} | B/C X: {v.B:F5} / {v.C:F5}");
-            }
+        ImGui.TextUnformatted(T("V0.4D：原生物理後固定偏移實驗","V0.4D: post-physics fixed offset experiment"));
+        ImGui.TextWrapped(T("僅 13.0.0.16、c1401、e6162；請穿 V5C 水手服及長褲，站著不動，離開 GPose，停用其他姿勢插件。本版呼叫 Havok 存取函式，可能改變同步旗標及造成崩潰。","13.0.0.16, c1401, e6162 only. Equip V5C and trousers, stand still, leave GPose and unload other pose plugins. Native pose access can change sync flags and may crash."));
+        if(ImGui.Checkbox(T("我已確認測試衣物並了解實驗風險","I confirm test outfit and understand risk"),ref postWriteConsent)&&!postWriteConsent){postProbeEnabled=false;postPhysics.Stop();}
+        if(!postProbeEnabled){
+            ImGui.SliderFloat(T("固定偏移 (m)","Fixed offset (m)"),ref postOffset,.005f,.05f);
+            if(ImGui.RadioButton(T("左側","Left"),postSide==0))postSide=0;
+            ImGui.SameLine();if(ImGui.RadioButton(T("右側","Right"),postSide==1))postSide=1;
+            if(postWriteConsent&&ImGui.Button(T("開始 3 秒寫回 + 1 秒恢復","Start 3s write + 1s recovery")))postProbeEnabled=true;
         }
-        if(postPhysics.FrameworkLatest is { } f)ShowCapture("Framework",f);
-        var s=postPhysics.Latest;
-        if(s!=null){
-            ImGui.TextUnformatted($"Thread: {s.ThreadId} | Native call: {s.NativeMs:F3} ms");
-            ShowCapture("Before",s.Before);ShowCapture("After",s.After);
-            if(s.Before.Value is { } b&&s.After.Value is { } a&&b.Pose==a.Pose&&b.Count==a.Count&&b.Space==a.Space)
-                ImGui.TextUnformatted($"Delta B/C (mm): {(a.B-b.B)*1000:F2} / {(a.C-b.C)*1000:F2}");
+        if(ImGui.Button(T("緊急停止","Emergency stop"))){postProbeEnabled=false;postWriteConsent=false;postPhysics.Stop();}
+        ImGui.TextWrapped(postPhysics.Status);
+        ImGui.TextUnformatted($"Calls: {postPhysics.Calls} | Writes: {postPhysics.Writes} | Skipped: {postPhysics.Skipped}");
+        ImGui.TextUnformatted($"Readback matches: {postPhysics.Matches} | misses: {postPhysics.Misses}");
+        ImGui.TextUnformatted($"Restored: {postPhysics.Restored} | Replaced: {postPhysics.Replaced}");
+        if(postPhysics.Latest is { } s){
+            ImGui.TextUnformatted($"Thread: {s.ThreadId} | {s.Name}");
+            ImGui.TextUnformatted($"X (m): {s.Before:F5} -> {s.Target:F5} -> {s.After:F5}");
+            ImGui.TextUnformatted($"Model sync: {s.ModelSync} | Local sync: {s.LocalSync}");
         }
-        ImGui.TextWrapped(T("取樣最多 5 Hz，10 秒停止。Matched local 是姿勢指標相符的呼叫；Local 與 Model 座標不可直接相減。同步成功不代表已到最終渲染階段。","5 Hz max, 10s timeout. Matched local means pose pointer matched. Local and Model coordinates cannot be subtracted directly. Sync does not establish render stage."));
+        ImGui.TextWrapped(T("只控制單側裙擺 B/C 模型空間 X；不接入 XPBD。原函式照常執行。恢復僅盡力而為；緊急停止或異常後請 redraw／重新登入。","Single-side skirt B/C model-space X only; no XPBD output. Original runs normally. Recovery is best effort; redraw/relog after emergency stop or abnormal results."));
     }
     public void Dispose(){postPhysics.Dispose();framework.Update-=Update;pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Show;pi.UiBuilder.OpenMainUi-=Show;commands.RemoveHandler("/xivcloth");}
 }

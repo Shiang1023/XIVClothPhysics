@@ -2,105 +2,133 @@ using System.Diagnostics;
 using System.Threading;
 using Dalamud.Game;
 using Dalamud.Hooking;
-using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
 namespace XIVClothPhysics;
 
-// Taiwan ClientStructs e95eb0de7 hkaPose.SyncModelSpace() member signature.
-// Observe the real engine call; never call sync ourselves, change flags or write pose data.
-// Only one hook, no previous physics hook active in this version.
+// Candidate from cycleapple/Brio api13-tw 6d4e3bd. Always call the original.
+// Unlike V0.4B, use the native pose accessor after the physics function, not Framework.Update.
+// This is still an experimental GPose-derived approach outside GPose, not a verified render barrier.
 internal sealed class PostPhysicsProbe : IDisposable {
-    const string Signature="48 83 EC 18 80 79 38 00";
-    delegate void Native(nint pose);
+    const string Signature="48 89 5C 24 ?? 48 89 6C 24 ?? 48 89 74 24 ?? 57 41 54 41 56 48 83 EC ?? 48 8B 59 ?? 45 33 E4";
+    delegate nint Native(nint a1);
     readonly ISigScanner scanner;
     readonly IGameInteropProvider interop;
     Hook<Native>? hook;
-    sealed record Target(nint Player,nint[] Poses);
-    Target? target;
-    int active,calls,matched,samples,skipped,beforeOk,afterOk,frameworkOk,frameworkAttempts;
-    long nextSample,stopAt;
-    double deadline,nextFramework;
-    bool disposed;
-    public string Status {get;private set;}="Idle - no hook active";
-    internal sealed record Point(int Pose,int Count,string Space,float B,float C);
-    internal sealed record CaptureResult(Point? Value,string Reason);
-    internal sealed record Observation(CaptureResult Before,CaptureResult After,int ThreadId,double NativeMs);
-    Observation? latest;
-    CaptureResult? frameworkLatest;
-    public Observation? Latest=>Volatile.Read(ref latest);
-    public CaptureResult? FrameworkLatest=>Volatile.Read(ref frameworkLatest);
+    sealed class BoneState {
+        public bool HasBaseline,HasWritten;
+        public float Baseline,Original,Written;
+    }
+    sealed class Session(SkeletonProbe.WriteTarget target,float offset,long now) {
+        public readonly SkeletonProbe.WriteTarget Target=target;
+        public readonly float Offset=offset;
+        public readonly long EndWrite=now+3*Stopwatch.Frequency, End=now+4*Stopwatch.Frequency;
+        public readonly BoneState B=new(),C=new();
+        public int Done,Busy;
+    }
+    Session? session;
+    int active,calls,writes,skipped,matches,misses,restored,replaced;
+    bool disposed,disableFailed;
+    string status="Idle - no hook active";
+    public string Status=>Volatile.Read(ref status);
+    void SetStatus(string s)=>Volatile.Write(ref status,s);
+    internal sealed record Reading(string Name,float Before,float Target,float After,byte ModelSync,byte LocalSync,int ThreadId);
+    Reading? latest;
+    public Reading? Latest=>Volatile.Read(ref latest);
     public int Calls=>Volatile.Read(ref calls);
-    public int Matched=>Volatile.Read(ref matched);
-    public int Samples=>Volatile.Read(ref samples);
+    public int Writes=>Volatile.Read(ref writes);
     public int Skipped=>Volatile.Read(ref skipped);
-    public int BeforeOk=>Volatile.Read(ref beforeOk);
-    public int AfterOk=>Volatile.Read(ref afterOk);
-    public int FrameworkOk=>Volatile.Read(ref frameworkOk);
-    public int FrameworkAttempts=>Volatile.Read(ref frameworkAttempts);
-    public int TargetCount=>Volatile.Read(ref target)?.Poses.Length??0;
+    public int Matches=>Volatile.Read(ref matches);
+    public int Misses=>Volatile.Read(ref misses);
+    public int Restored=>Volatile.Read(ref restored);
+    public int Replaced=>Volatile.Read(ref replaced);
     public PostPhysicsProbe(ISigScanner scanner,IGameInteropProvider interop){this.scanner=scanner;this.interop=interop;}
-    public bool UpdateTarget(nint address,double now){
-        if(disposed||address==0){Stop();return false;}
-        if(typeof(IDalamudPlugin).Assembly.GetName().Version?.ToString()!="13.0.0.16"){Stop();Status="Blocked: unsupported Dalamud assembly";return false;}
+    public bool UpdateTarget(nint player,double now,int side,float offset){
+        if(disposed||disableFailed||player==0){Stop();return false;}
+        var s=Volatile.Read(ref session);
+        if(Volatile.Read(ref active)!=0&&s!=null){
+            if(Volatile.Read(ref s.Done)!=0){Stop();return false;}
+            if(Stopwatch.GetTimestamp()>=s.End){SetStatus("Timeout; recovery may be incomplete. Redraw if needed.");Stop();return false;}
+            if(player!=s.Target.Player||!SkeletonProbe.CurrentWriteTarget(s.Target)){
+                SetStatus("Target changed or unavailable; redraw if needed");Stop();return false;
+            }
+            return true;
+        }
         try{
-            var poses=SkeletonProbe.BasePoseAddresses(address);
-            if(poses.Length==0){Stop();Status="No local base-pose addresses";return false;}
-            if(Volatile.Read(ref active)!=0){
-                var old=Volatile.Read(ref target);
-                if(now>=deadline){Stop();if(Status.StartsWith("Stopped"))Status="Finished: hook disabled";return false;}
-                if(old==null||old.Player!=address||!old.Poses.SequenceEqual(poses)){Stop();Status="Stopped: player or pose identity changed";return false;}
-                if(now>=nextFramework){nextFramework=now+1;var f=Capture(address,0,false);Volatile.Write(ref frameworkLatest,f);Interlocked.Increment(ref frameworkAttempts);if(f.Value!=null)Interlocked.Increment(ref frameworkOk);}
-                return true;
+            if(!float.IsFinite(offset)||!SkeletonProbe.TryWriteTarget(player,side,out var target)||target==null){
+                SetStatus("Blocked: outfit/race/pose/chain check failed");return false;
             }
             if(hook==null){
-                if(!scanner.TryScanText(Signature,out var ptr)||ptr==0){Status="SyncModelSpace signature not found; no hook installed";return false;}
-                // Scanner resolves the candidate; source signature is not proof of runtime ABI.
+                if(!scanner.TryScanText(Signature,out var ptr)||ptr==0){SetStatus("Physics signature not found; no hook installed");return false;}
                 hook=interop.HookFromAddress<Native>(ptr,Detour);
             }
-            Interlocked.Exchange(ref calls,0);Interlocked.Exchange(ref matched,0);Interlocked.Exchange(ref samples,0);Interlocked.Exchange(ref skipped,0);
-            Interlocked.Exchange(ref beforeOk,0);Interlocked.Exchange(ref afterOk,0);Interlocked.Exchange(ref frameworkOk,0);Interlocked.Exchange(ref frameworkAttempts,0);
-            Interlocked.Exchange(ref nextSample,0);Volatile.Write(ref latest,null);Volatile.Write(ref frameworkLatest,null);
-            Volatile.Write(ref target,new Target(address,poses));deadline=now+10;nextFramework=now;
-            Interlocked.Exchange(ref stopAt,Stopwatch.GetTimestamp()+10*Stopwatch.Frequency);
-            Volatile.Write(ref active,1);hook.Enable();Status="Hook enabled: observing natural SyncModelSpace calls";return true;
-        }catch(Exception ex){Stop();Status="Hook unavailable: "+ex.GetType().Name+" "+ex.Message;return false;}
+            Interlocked.Exchange(ref calls,0);Interlocked.Exchange(ref writes,0);Interlocked.Exchange(ref skipped,0);
+            Interlocked.Exchange(ref matches,0);Interlocked.Exchange(ref misses,0);Interlocked.Exchange(ref restored,0);Interlocked.Exchange(ref replaced,0);
+            Volatile.Write(ref latest,null);
+            Volatile.Write(ref session,new Session(target,Math.Clamp(offset,.005f,.05f),Stopwatch.GetTimestamp()));
+            Volatile.Write(ref active,1);hook.Enable();SetStatus("Running: native post-physics single-side offset");return true;
+        }catch(Exception ex){SetStatus("Hook unavailable: "+ex.GetType().Name+" "+ex.Message);Stop();return false;}
     }
-    static CaptureResult Capture(nint address,nint pose,bool allowLocal){
-        try{
-            var s=new SkeletonProbe();s.Sample(address,pose,allowLocal);
-            if(s.Items.Length==0)return new(null,s.Status);
-            int b=Array.FindIndex(s.Items,x=>x.Name=="j_sk_f_b_l"),c=Array.FindIndex(s.Items,x=>x.Name=="j_sk_f_c_l");
-            if(b<0||c<0)return new(null,$"Pose {s.PoseIndex}: B/C bones missing");
-            return new(new Point(s.PoseIndex,s.Items.Length,s.Space,s.Items[b].Position.X,s.Items[c].Position.X),s.Status);
-        }catch(Exception ex){return new(null,"Capture exception: "+ex.GetType().Name);}
+    bool Apply(Session s,int bone,BoneState state,string name){
+        if(Volatile.Read(ref active)==0||!ReferenceEquals(s,Volatile.Read(ref session)))return false;
+        if(!SkeletonProbe.TryAccessX(s.Target,bone,out var addr,out var x))return false;
+        if(!state.HasBaseline){state.Baseline=x;state.HasBaseline=true;}
+        float goal=state.Baseline+(s.Target.Side==0?1:-1)*s.Offset;
+        if(MathF.Abs(goal-x)>.075f)return false;
+        if(!state.HasWritten||MathF.Abs(x-state.Written)>.0001f)state.Original=x;
+        state.Written=goal;state.HasWritten=true;
+        if(!SkeletonProbe.TryWriteX(s.Target,addr,goal,out var after,out var model,out var local)){
+            Interlocked.Increment(ref misses);return false;
+        }
+        Interlocked.Increment(ref writes);
+        if(MathF.Abs(after-goal)<=.0001f)Interlocked.Increment(ref matches);else Interlocked.Increment(ref misses);
+        Volatile.Write(ref latest,new Reading(name,x,goal,after,model,local,Environment.CurrentManagedThreadId));
+        return MathF.Abs(after-goal)<=.0001f;
     }
-    void Detour(nint pose){
+    bool Recover(Session s,int bone,BoneState state){
+        if(!state.HasWritten)return true;
+        if(Volatile.Read(ref active)==0||!SkeletonProbe.TryAccessX(s.Target,bone,out var addr,out var x))return false;
+        if(MathF.Abs(x-state.Written)>.0001f){Interlocked.Increment(ref replaced);state.HasWritten=false;return true;}
+        if(!SkeletonProbe.TryWriteX(s.Target,addr,state.Original,out var after,out _,out _)||
+           MathF.Abs(after-state.Original)>.0001f)return false;
+        Interlocked.Increment(ref restored);state.HasWritten=false;return true;
+    }
+    nint Detour(nint a1){
         var original=hook!.Original;
-        if(Volatile.Read(ref active)==0||Stopwatch.GetTimestamp()>=Interlocked.Read(ref stopAt)){original(pose);return;}
+        var result=original(a1);
+        if(Volatile.Read(ref active)==0)return result;
+        var s=Volatile.Read(ref session);
+        if(s==null||Volatile.Read(ref s.Done)!=0||Stopwatch.GetTimestamp()>=s.End)return result;
         Interlocked.Increment(ref calls);
-        var t=Volatile.Read(ref target);
-        if(t==null||Array.IndexOf(t.Poses,pose)<0){original(pose);return;}
-        Interlocked.Increment(ref matched);
-        long now=Stopwatch.GetTimestamp(),next=Interlocked.Read(ref nextSample);
-        bool take=now>=next&&Interlocked.CompareExchange(ref nextSample,now+Stopwatch.Frequency/5,next)==next;
-        if(!take){original(pose);return;}
-        var before=Capture(t.Player,pose,true);
-        long start=Stopwatch.GetTimestamp();
-        original(pose);
-        double ms=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        if(Volatile.Read(ref active)==0||!ReferenceEquals(t,Volatile.Read(ref target)))return;
-        var after=Capture(t.Player,pose,false);
-        if(before.Value!=null)Interlocked.Increment(ref beforeOk);
-        if(after.Value!=null)Interlocked.Increment(ref afterOk);
-        if(before.Value is { } b&&after.Value is { } a&&b.Pose==a.Pose&&b.Count==a.Count)Interlocked.Increment(ref samples);
-        else Interlocked.Increment(ref skipped);
-        Volatile.Write(ref latest,new Observation(before,after,Environment.CurrentManagedThreadId,ms));
+        if(Interlocked.CompareExchange(ref s.Busy,1,0)!=0){Interlocked.Increment(ref skipped);return result;}
+        try{
+            if(Volatile.Read(ref active)==0||!ReferenceEquals(s,Volatile.Read(ref session)))return result;
+            if(!SkeletonProbe.CurrentWriteTarget(s.Target)){
+                Interlocked.Increment(ref skipped);SetStatus("Pose unavailable after physics; stopped. Redraw if needed.");
+                Volatile.Write(ref s.Done,1);return result;
+            }
+            bool ok=true;
+            if(Stopwatch.GetTimestamp()<s.EndWrite){
+                string suffix=s.Target.Side==0?"_l":"_r";
+                ok=Apply(s,s.Target.B,s.B,"j_sk_f_b"+suffix)&&Apply(s,s.Target.C,s.C,"j_sk_f_c"+suffix);
+                if(ok)return result;
+                Interlocked.Increment(ref skipped);
+            }
+            // Automatic recovery occurs on this same candidate native callback, never Framework.
+            bool rb=Recover(s,s.Target.B,s.B),rc=Recover(s,s.Target.C,s.C);
+            SetStatus(rb&&rc?(ok?"Finished: matching values restored or replaced":"Stopped after write check; recovery attempted"):"Stopped: recovery incomplete; redraw/relog");
+            Volatile.Write(ref s.Done,1);
+        }catch(Exception ex){Interlocked.Increment(ref skipped);SetStatus("Native probe stopped: "+ex.GetType().Name+"; redraw/relog");Volatile.Write(ref s.Done,1);}
+        finally{Volatile.Write(ref s.Busy,0);}
+        return result;
     }
     public void Stop(){
         bool wasActive=Interlocked.Exchange(ref active,0)!=0;
-        Volatile.Write(ref target,null);
-        if(wasActive)try{hook?.Disable();Status="Stopped: hook disabled";}catch(Exception e){Status="Stop failed: "+e.GetType().Name+"; unload/restart";}
+        var s=Interlocked.Exchange(ref session,null);
+        if(wasActive){
+            if(s!=null&&Volatile.Read(ref s.Done)==0&&Status.StartsWith("Running"))SetStatus("Stopped manually; redraw/relog if needed");
+            try{hook?.Disable();}catch(Exception e){disableFailed=true;SetStatus("Hook disable failed: "+e.GetType().Name+"; restart game");}
+        }
     }
     public void Dispose(){if(disposed)return;disposed=true;Stop();hook?.Dispose();hook=null;}
 }

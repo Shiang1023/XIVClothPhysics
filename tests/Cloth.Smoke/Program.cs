@@ -42,3 +42,16 @@ foreach(float angle in new[]{0f,MathF.PI/2,-MathF.PI/2}){
 }
 if(BodyPose.TryFrame(Vector3.Zero,Vector3.Zero,Vector3.Zero,Vector3.Zero,out _,out _))throw new Exception("degenerate pose accepted");
 Console.WriteLine("PASS standing and horizontal body frame + moving capsule smoke tests");
+
+var raw=new byte[64];
+void FloatAt(int offset,float value)=>System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(raw.AsSpan(offset,4),value);
+FloatAt(4,1);FloatAt(8,2);FloatAt(12,3);FloatAt(24,-1);FloatAt(28,5);FloatAt(32,6);
+var points=MeshGeometry.DecodePositions(raw,0,20,4,2,2);
+if(points[0]!=new Vector3(1,2,3)||points[1]!=new Vector3(-1,5,6))throw new Exception("mesh stride/offset");
+var half=new byte[8];System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(half.AsSpan(0,2),BitConverter.HalfToUInt16Bits((Half)1.5f));
+if(MeshGeometry.DecodePositions(half,0,8,0,1,14)[0].X!=1.5f)throw new Exception("half position");
+if(!MeshGeometry.DecodeIndices(new byte[]{0,0,1,0,2,0},0,3,3).SequenceEqual(new[]{0,1,2}))throw new Exception("indices");
+void Reject(Action a){try{a();}catch(ArgumentException){return;}throw new Exception("invalid mesh accepted");}
+Reject(()=>MeshGeometry.DecodePositions(raw,0,8,4,2,2));Reject(()=>MeshGeometry.DecodePositions(raw,60,20,4,2,2));Reject(()=>MeshGeometry.DecodeIndices(new byte[]{0,0,1,0,3,0},0,3,3));
+if(MeshGeometry.Deform(new(0,1,0),0,1,.2f,2,0)!=new Vector3(0,1,0)||Vector3.Distance(MeshGeometry.Deform(Vector3.Zero,0,1,.2f,2,0),new(0,.2f,0))>1e-6f)throw new Exception("anchor/lift");
+Console.WriteLine("PASS mesh positions (stride, offset, half), indices, bounds, deformation");

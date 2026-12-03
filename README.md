@@ -1,5 +1,7 @@
 # XIVClothPhysics
 
+**Mesh development branch: V0.5M-A (0.5.0.0)** — [read-only vanilla MDL preview test](docs/V05MA-TEST.md). Public release information below remains unchanged.
+
 FFXIV 繁中服 Dalamud API13 衣物物理研究專案。
 
 **目前：v0.2.2.0 開發預覽，繁中服初步載入測試通過，已發布安裝包。**

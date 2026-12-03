@@ -2,11 +2,11 @@
   "Author": "Shiang1023",
   "Name": "XIV Cloth Physics - Preview",
   "InternalName": "XIVClothPhysics",
-  "AssemblyVersion": "0.3.0.0",
+  "AssemblyVersion": "0.3.1.0",
   "DalamudApiLevel": 13,
   "ApplicableVersion": "any",
   "Punchline": "Read-only cloth physics preview",
-  "Description": "繁中服開發預覽：唯讀骨骼診斷、布料物理預覽、效能監控。尚不支援衣物變形。",
+  "Description": "繁中服開發預覽：唯讀骨骼驅動布料預覽、近似動態膠囊碰撞。尚不支援實際衣物變形。",
   "RepoUrl": "https://github.com/Shiang1023/XIVClothPhysics",
   "LoadPriority": 0,
   "Tags": [

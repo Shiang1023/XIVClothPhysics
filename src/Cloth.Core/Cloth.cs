@@ -55,7 +55,7 @@ public sealed class Cloth {
         float r=MathF.Sqrt(v.X*v.X/(rx*rx)+v.Z*v.Z/(rz*rz));
         if(r>=1)return v;hit=true;if(r<1e-8f)return new(rx,v.Y,0);return new(v.X/r,v.Y,v.Z/r);
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? bodyCapsules=null){
         if(!float.IsFinite(dt)||dt<=0||dt>.05f)throw new ArgumentOutOfRangeException(nameof(dt));
         s.Sanitize(); Contacts=SelfContacts=0;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt),damp=MathF.Exp(-s.Damping*dt);
@@ -64,7 +64,10 @@ public sealed class Cloth {
         for(int it=0;it<s.Iterations;it++){
             foreach(var c in Edges)Solve(c,aS);foreach(var c in Bends)Solve(c,aB);
             if(s.Self)foreach(var (i,j) in pairs){var v=P[i]-P[j];float d2=v.LengthSquared();if(d2>=.004f*.004f||d2<1e-14f)continue;float d=MathF.Sqrt(d2),wa=W[i],wb=W[j];var delta=v*((.004f-d)/(d*(wa+wb)));P[i]+=wa*delta;P[j]-=wb*delta;SelfContacts++;}
-            if(s.Body)for(int i=0;i<P.Length;i++)if(W[i]>0){var v=Contact(Local(P[i],o,q),s.Gap,out bool hit);if(hit){P[i]=World(v,o,q);Contacts++;}}
+            if(s.Body)for(int i=0;i<P.Length;i++)if(W[i]>0){
+                if(bodyCapsules==null){var v=Contact(Local(P[i],o,q),s.Gap,out bool hit);if(hit){P[i]=World(v,o,q);Contacts++;}}
+                else foreach(var capsule in bodyCapsules){P[i]=capsule.Project(P[i],s.Gap,out bool hit);if(hit)Contacts++;}
+            }
         }
         for(int i=0;i<P.Length;i++){V[i]=(P[i]-Prev[i])/dt;float speed=V[i].Length();if(speed>3)V[i]*=3/speed;}
     }

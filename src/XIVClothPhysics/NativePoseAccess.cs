@@ -10,8 +10,7 @@ using FFXIVClientStructs.Havok.Common.Base.Math.QsTransform;
 namespace XIVClothPhysics;
 
 internal sealed unsafe partial class SkeletonProbe {
-    // Bounded copy checks are not a native lifetime lock. AccessBoneModelSpace is called only
-    // inside the candidate post-physics callback and can synchronize/dirty the engine pose.
+    // Bounded copy checks are not a native lifetime lock. Only edit a naturally synchronized model buffer.
     internal sealed record WriteTarget(nint Player,nint Draw,nint Skeleton,nint Pose,nint Rig,nint Data,int Count,int A,int B,int C,int Side);
     internal static bool TryWriteTarget(nint player,int side,out WriteTarget? target){
         target=null;
@@ -65,22 +64,25 @@ internal sealed unsafe partial class SkeletonProbe {
     }
     [DllImport("kernel32.dll",SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
     static extern bool WriteProcessMemory(nint process,nint address,void* buffer,nuint size,out nuint bytesWritten);
+    internal static bool TrySyncFlags(WriteTarget t,out byte model,out byte local){
+        model=local=0;
+        if(!Read<hkaPose>(t.Pose,out var p)||(nint)p.Skeleton!=t.Rig||
+           (nint)p.ModelPose.Data!=t.Data||p.ModelPose.Length!=t.Count||p.ModelPose.Capacity<t.Count)return false;
+        model=p.ModelInSync;local=p.LocalInSync;return true;
+    }
+    static bool ModelReady(WriteTarget t)=>CurrentWriteTarget(t)&&TrySyncFlags(t,out var m,out _)&&m!=0;
     internal static bool TryAccessX(WriteTarget t,int bone,out nint address,out float x){
         address=0;x=0;
-        if((bone!=t.B&&bone!=t.C)||!CurrentWriteTarget(t))return false;
-        // Native function used by Taiwan Brio. DontPropagate makes this a two-bone test;
-        // both B and C are edited separately and no other descendants are allowed.
-        var native=((hkaPose*)t.Pose)->AccessBoneModelSpace(bone,hkaPose.PropagateOrNot.DontPropagate);
-        address=(nint)native;
-        return address!=0&&address==(nint)((hkQsTransformf*)t.Data+bone)&&CurrentWriteTarget(t)&&
-               Read<float>(address,out x)&&float.IsFinite(x)&&MathF.Abs(x)<10;
+        if((bone!=t.B&&bone!=t.C)||!ModelReady(t))return false;
+        address=(nint)((hkQsTransformf*)t.Data+bone);
+        return Read<float>(address,out x)&&float.IsFinite(x)&&MathF.Abs(x)<10;
     }
     internal static bool TryWriteX(WriteTarget t,nint address,float value,out float after,out byte model,out byte local){
         after=0;model=local=0;
-        if(!float.IsFinite(value)||MathF.Abs(value)>10||!CurrentWriteTarget(t)||
+        if(!float.IsFinite(value)||MathF.Abs(value)>10||!ModelReady(t)||
            (address!=(nint)((hkQsTransformf*)t.Data+t.B)&&address!=(nint)((hkQsTransformf*)t.Data+t.C)))return false;
         if(!WriteProcessMemory(GetCurrentProcess(),address,&value,(nuint)sizeof(float),out var got)||got!=(nuint)sizeof(float))return false;
-        if(!CurrentWriteTarget(t)||!Read<float>(address,out after)||!float.IsFinite(after)||!Read<hkaPose>(t.Pose,out var pose))return false;
+        if(!ModelReady(t)||!Read<float>(address,out after)||!float.IsFinite(after)||!Read<hkaPose>(t.Pose,out var pose))return false;
         model=pose.ModelInSync;local=pose.LocalInSync;return true;
     }
 }

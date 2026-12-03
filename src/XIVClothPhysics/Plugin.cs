@@ -95,9 +95,9 @@ public sealed class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){postPhysics.Stop();postProbeEnabled=false;run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.6 - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.7 - Preview",ref open);try{if(!draw)return;
         ImGui.Checkbox("English UI",ref english);
-        ImGui.TextUnformatted(T("布料預覽 + 原生物理後短時間寫回實驗","Cloth preview + short post-physics write experiment"));
+        ImGui.TextUnformatted(T("布料預覽 + 自然同步後短時間寫回實驗","Cloth preview + short post-sync write experiment"));
         ImGui.TextUnformatted(T($"更新頻率: {(frameMs>0?1000/frameMs:0):F1} Hz | 解算: {solverMs:F3} ms | 子步: {substeps}",$"Update rate: {(frameMs>0?1000/frameMs:0):F1} Hz | Solver: {solverMs:F3} ms | Substeps: {substeps}"));
         ImGui.TextUnformatted(status=="Root position and yaw available"?T("角色位置與轉向可讀取",status):status);ImGui.TextUnformatted(T($"本機角色: {hasPlayer} | 地圖: {zone} | 轉向: {yaw:F2}",$"Local player: {hasPlayer} | Zone: {zone} | yaw: {yaw:F2}"));
         ImGui.TextUnformatted(T($"速度: {speed.Length():F2} m/s | 垂直: {speed.Y:F2}",$"Speed: {speed.Length():F2} m/s | vertical: {speed.Y:F2}"));
@@ -200,8 +200,8 @@ public sealed class Plugin : IDalamudPlugin {
     }
     void DrawPostPhysics(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.4D2：原生物理後固定偏移診斷","V0.4D2: post-physics fixed offset diagnostics"));
-        ImGui.TextWrapped(T("僅 13.0.0.16、c1401、e6162；請穿 V5C 水手服及長褲，站著不動，離開 GPose，停用其他姿勢插件。本版呼叫 Havok 存取函式，可能改變同步旗標及造成崩潰。","13.0.0.16, c1401, e6162 only. Equip V5C and trousers, stand still, leave GPose and unload other pose plugins. Native pose access can change sync flags and may crash."));
+        ImGui.TextUnformatted(T("V0.4E：模型空間同步後偏移實驗","V0.4E: post-sync model offset experiment"));
+        ImGui.TextWrapped(T("僅 13.0.0.16、c1401、e6162；請穿 V5C 水手服及長褲，站著不動，離開 GPose，停用其他姿勢插件。本版只在自然同步後寫入模型 X，不強制同步。仍有 Hook 及動畫競爭風險。","13.0.0.16, c1401, e6162 only. Equip V5C and trousers, stand still, leave GPose and unload other pose plugins. Writes model X after natural sync; hook and animation race risks remain."));
         if(ImGui.Checkbox(T("我已確認測試衣物並了解實驗風險","I confirm test outfit and understand risk"),ref postWriteConsent)&&!postWriteConsent){postProbeEnabled=false;postPhysics.Stop();}
         if(!postProbeEnabled){
             ImGui.SliderFloat(T("固定偏移 (m)","Fixed offset (m)"),ref postOffset,.005f,.05f);
@@ -212,7 +212,8 @@ public sealed class Plugin : IDalamudPlugin {
         if(ImGui.Button(T("緊急停止","Emergency stop"))){postProbeEnabled=false;postWriteConsent=false;postPhysics.Stop();}
         ImGui.TextWrapped(postPhysics.Status);
         ImGui.TextUnformatted($"Calls: {postPhysics.Calls} | Writes: {postPhysics.Writes} | Skipped: {postPhysics.Skipped}");
-        ImGui.TextUnformatted($"Ready: {postPhysics.Ready} | Unsynced: {postPhysics.Unsynced}");
+        ImGui.TextUnformatted($"Matched Pose 0: {postPhysics.Matched} | Transitions: {postPhysics.Transitions}");
+        ImGui.TextUnformatted($"Ready: {postPhysics.Ready} | Unsynced: {postPhysics.Unsynced} | Throttled: {postPhysics.Throttled}");
         ImGui.TextWrapped("Last gate: "+postPhysics.LastGate);
         ImGui.TextUnformatted($"Readback matches: {postPhysics.Matches} | misses: {postPhysics.Misses}");
         ImGui.TextUnformatted($"Restored: {postPhysics.Restored} | Replaced: {postPhysics.Replaced}");

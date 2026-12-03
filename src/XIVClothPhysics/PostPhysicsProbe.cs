@@ -6,12 +6,12 @@ using Dalamud.Plugin.Services;
 
 namespace XIVClothPhysics;
 
-// Candidate from cycleapple/Brio api13-tw 6d4e3bd. Always call the original.
-// Unlike V0.4B, use the native pose accessor after the physics function, not Framework.Update.
-// This is still an experimental GPose-derived approach outside GPose, not a verified render barrier.
+// Natural SyncModelSpace callback previously observed on Taiwan API13 in v0.4C3.
+// Original always runs. No forced sync, native accessor or sync flag edits.
+// A synchronized cache is not proof of the final skinning stage.
 internal sealed class PostPhysicsProbe : IDisposable {
-    const string Signature="48 89 5C 24 ?? 48 89 6C 24 ?? 48 89 74 24 ?? 57 41 54 41 56 48 83 EC ?? 48 8B 59 ?? 45 33 E4";
-    delegate nint Native(nint a1);
+    const string Signature="48 83 EC 18 80 79 38 00";
+    delegate void Native(nint pose);
     readonly ISigScanner scanner;
     readonly IGameInteropProvider interop;
     Hook<Native>? hook;
@@ -25,9 +25,13 @@ internal sealed class PostPhysicsProbe : IDisposable {
         public readonly long EndWrite=now+3*Stopwatch.Frequency, End=now+4*Stopwatch.Frequency;
         public readonly BoneState B=new(),C=new();
         public int Done,Busy;
+        public long NextWrite;
     }
     Session? session;
-    int active,calls,writes,skipped,matches,misses,restored,replaced,unsynced,ready;
+    int active,calls,writes,skipped,matches,misses,restored,replaced,unsynced,ready,matched,transitions,throttled;
+    public int Matched=>Volatile.Read(ref matched);
+    public int Transitions=>Volatile.Read(ref transitions);
+    public int Throttled=>Volatile.Read(ref throttled);
     string lastGate="Not sampled";
     public string LastGate=>Volatile.Read(ref lastGate);
     public int Unsynced=>Volatile.Read(ref unsynced);
@@ -63,15 +67,15 @@ internal sealed class PostPhysicsProbe : IDisposable {
                 SetStatus("Blocked: outfit/race/pose/chain check failed");return false;
             }
             if(hook==null){
-                if(!scanner.TryScanText(Signature,out var ptr)||ptr==0){SetStatus("Physics signature not found; no hook installed");return false;}
+                if(!scanner.TryScanText(Signature,out var ptr)||ptr==0){SetStatus("SyncModelSpace signature not found; no hook installed");return false;}
                 hook=interop.HookFromAddress<Native>(ptr,Detour);
             }
             Interlocked.Exchange(ref calls,0);Interlocked.Exchange(ref writes,0);Interlocked.Exchange(ref skipped,0);
             Interlocked.Exchange(ref matches,0);Interlocked.Exchange(ref misses,0);Interlocked.Exchange(ref restored,0);Interlocked.Exchange(ref replaced,0);
-            Interlocked.Exchange(ref unsynced,0);Interlocked.Exchange(ref ready,0);Volatile.Write(ref lastGate,"Not sampled");
+            Interlocked.Exchange(ref unsynced,0);Interlocked.Exchange(ref ready,0);Interlocked.Exchange(ref matched,0);Interlocked.Exchange(ref transitions,0);Interlocked.Exchange(ref throttled,0);Volatile.Write(ref lastGate,"Not sampled");
             Volatile.Write(ref latest,null);
             Volatile.Write(ref session,new Session(target,Math.Clamp(offset,.005f,.05f),Stopwatch.GetTimestamp()));
-            Volatile.Write(ref active,1);hook.Enable();SetStatus("Running: native post-physics single-side offset");return true;
+            Volatile.Write(ref active,1);hook.Enable();SetStatus("Running: natural model sync single-side offset");return true;
         }catch(Exception ex){SetStatus("Hook unavailable: "+ex.GetType().Name+" "+ex.Message);Stop();return false;}
     }
     bool Apply(Session s,int bone,BoneState state,string name){
@@ -98,44 +102,45 @@ internal sealed class PostPhysicsProbe : IDisposable {
            MathF.Abs(after-state.Original)>.0001f)return false;
         Interlocked.Increment(ref restored);state.HasWritten=false;return true;
     }
-    nint Detour(nint a1){
+    void Detour(nint pose){
         var original=hook!.Original;
-        var result=original(a1);
-        if(Volatile.Read(ref active)==0)return result;
         var s=Volatile.Read(ref session);
-        if(s==null||Volatile.Read(ref s.Done)!=0||Stopwatch.GetTimestamp()>=s.End)return result;
+        if(Volatile.Read(ref active)==0||s==null||Volatile.Read(ref s.Done)!=0||Stopwatch.GetTimestamp()>=s.End){original(pose);return;}
         Interlocked.Increment(ref calls);
-        if(Interlocked.CompareExchange(ref s.Busy,1,0)!=0){Interlocked.Increment(ref skipped);return result;}
+        if(pose!=s.Target.Pose){original(pose);return;}
+        Interlocked.Increment(ref matched);
+        bool beforeOk=false;byte beforeModel=0,beforeLocal=0;
+        try{beforeOk=SkeletonProbe.TrySyncFlags(s.Target,out beforeModel,out beforeLocal);}catch{}
+        original(pose);
+        if(Volatile.Read(ref active)==0||!ReferenceEquals(s,Volatile.Read(ref session))||Volatile.Read(ref s.Done)!=0)return;
+        if(!beforeOk||beforeModel!=0||beforeLocal==0)return;
         try{
-            if(Volatile.Read(ref active)==0||!ReferenceEquals(s,Volatile.Read(ref session)))return result;
-            var gate=SkeletonProbe.InspectTarget(s.Target,out var reason);
-            Volatile.Write(ref lastGate,reason);
-            if(gate==SkeletonProbe.TargetState.Unsynchronized){
-                Interlocked.Increment(ref unsynced);Interlocked.Increment(ref skipped);
-                return result; // never invoke native accessor or write on this sample
-            }
-            if(gate==SkeletonProbe.TargetState.Invalid){
-                Interlocked.Increment(ref skipped);SetStatus("Stopped after physics: "+reason+"; redraw if needed.");
-                Volatile.Write(ref s.Done,1);return result;
-            }
-            Interlocked.Increment(ref ready);
-            if(Stopwatch.GetTimestamp()>=s.EndWrite&&Writes==0){
-                SetStatus("Finished: no writes accepted; see gate diagnostics");Volatile.Write(ref s.Done,1);return result;
-            }
-            bool ok=true;
-            if(Stopwatch.GetTimestamp()<s.EndWrite){
-                string suffix=s.Target.Side==0?"_l":"_r";
-                ok=Apply(s,s.Target.B,s.B,"j_sk_f_b"+suffix)&&Apply(s,s.Target.C,s.C,"j_sk_f_c"+suffix);
-                if(ok)return result;
-                Interlocked.Increment(ref skipped);
-            }
-            // Automatic recovery occurs on this same candidate native callback, never Framework.
-            bool rb=Recover(s,s.Target.B,s.B),rc=Recover(s,s.Target.C,s.C);
-            SetStatus(rb&&rc?(ok?"Finished: matching values restored or replaced":"Stopped after write check; recovery attempted"):"Stopped: recovery incomplete; redraw/relog");
-            Volatile.Write(ref s.Done,1);
-        }catch(Exception ex){Interlocked.Increment(ref skipped);SetStatus("Native probe stopped: "+ex.GetType().Name+"; redraw/relog");Volatile.Write(ref s.Done,1);}
-        finally{Volatile.Write(ref s.Busy,0);}
-        return result;
+            if(!SkeletonProbe.TrySyncFlags(s.Target,out var model,out var local)||model==0){Interlocked.Increment(ref unsynced);return;}
+            Interlocked.Increment(ref transitions);
+            if(Interlocked.CompareExchange(ref s.Busy,1,0)!=0){Interlocked.Increment(ref skipped);return;}
+            try{
+                if(Volatile.Read(ref active)==0||!ReferenceEquals(s,Volatile.Read(ref session))||Volatile.Read(ref s.Done)!=0)return;
+                long now=Stopwatch.GetTimestamp();
+                if(now>=s.End)return;
+                if(now<s.NextWrite){Interlocked.Increment(ref throttled);return;}
+                s.NextWrite=now+Math.Max(1,Stopwatch.Frequency/120);
+                var gate=SkeletonProbe.InspectTarget(s.Target,out var reason);
+                Volatile.Write(ref lastGate,reason);
+                if(gate==SkeletonProbe.TargetState.Invalid){SetStatus("Stopped: "+reason+"; redraw if needed");Volatile.Write(ref s.Done,1);return;}
+                if(gate!=SkeletonProbe.TargetState.Ready||!SkeletonProbe.TrySyncFlags(s.Target,out model,out local)||model==0){Interlocked.Increment(ref skipped);Interlocked.Increment(ref unsynced);return;}
+                Interlocked.Increment(ref ready);
+                bool ok=true;
+                if(now<s.EndWrite){
+                    string suffix=s.Target.Side==0?"_l":"_r";
+                    ok=Apply(s,s.Target.B,s.B,"j_sk_f_b"+suffix)&&Apply(s,s.Target.C,s.C,"j_sk_f_c"+suffix);
+                    if(ok)return;
+                    Interlocked.Increment(ref skipped);
+                }
+                bool rb=Recover(s,s.Target.B,s.B),rc=Recover(s,s.Target.C,s.C);
+                SetStatus(rb&&rc?(ok?"Finished: matching values restored or replaced":"Stopped after write check; recovery attempted"):"Stopped: recovery incomplete; redraw/relog");
+                Volatile.Write(ref s.Done,1);
+            }finally{Volatile.Write(ref s.Busy,0);}
+        }catch(Exception ex){Interlocked.Increment(ref skipped);SetStatus("Sync probe stopped: "+ex.GetType().Name+"; redraw/relog");Volatile.Write(ref s.Done,1);}
     }
     public void Stop(){
         bool wasActive=Interlocked.Exchange(ref active,0)!=0;

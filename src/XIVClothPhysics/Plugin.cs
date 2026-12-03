@@ -34,7 +34,7 @@ public sealed class Plugin : IDalamudPlugin {
         this.pi=pi;this.commands=commands;this.client=client;this.objects=objects;this.framework=framework;
         config=pi.GetPluginConfig() as Configuration??new();config.Physics??=new();config.Physics.Sanitize();
         commands.AddHandler("/xivcloth",new CommandInfo((_,_)=>open=!open){HelpMessage="Open read-only cloth physics preview."});
-        pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenConfigUi+=Show;framework.Update+=Update;
+        pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenConfigUi+=Show;pi.UiBuilder.OpenMainUi+=Show;framework.Update+=Update;
     }
     void Show()=>open=true;
     void Reset(){origin=Vector3.Zero;rotation=Quaternion.Identity;accumulator=0;t=0;haveSample=false;relativeYaw=0;cloth.Reset(origin,rotation);}
@@ -69,7 +69,7 @@ public sealed class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(540,660),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.2.1 - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(540,660),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.2.2 - Preview",ref open);try{if(!draw)return;
         ImGui.TextUnformatted("READ ONLY - no character mesh or bone writes");
         ImGui.TextUnformatted(status);ImGui.TextUnformatted($"Local player: {hasPlayer} | Zone: {zone} | yaw: {yaw:F2}");
         ImGui.TextUnformatted($"Speed: {speed.Length():F2} m/s | vertical: {speed.Y:F2}");
@@ -89,5 +89,5 @@ public sealed class Plugin : IDalamudPlugin {
         for(int i=0;i<cloth.P.Length;i++)if(cloth.W[i]==0){var p=Project(Cloth.Local(cloth.P[i],origin,rotation));dl.AddCircleFilled(p,1.6f,0xFF66A9F0);}
         ImGui.Dummy(size);
     }
-    public void Dispose(){framework.Update-=Update;pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Show;commands.RemoveHandler("/xivcloth");}
+    public void Dispose(){framework.Update-=Update;pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Show;pi.UiBuilder.OpenMainUi-=Show;commands.RemoveHandler("/xivcloth");}
 }

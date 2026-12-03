@@ -23,7 +23,9 @@ public sealed class Plugin : IDalamudPlugin {
     readonly SkeletonProbe bones=new();
     readonly SkeletonProbe.WritebackProbe writer=new();
     bool writeArmed;
-    float writeAmplitude=.015f;
+    float writeAmplitude=.03f;
+    int writeSide;
+    bool skirtOnly;
     bool probeEnabled,sideView,english;
     bool followSkeleton,bodyReady,collisionViewSide,showColliders=true;
     float torsoRadius=.105f,waistRadius=.085f,armRadius=.045f,frontOffset=.025f;
@@ -59,7 +61,7 @@ public sealed class Plugin : IDalamudPlugin {
         try {
             var player=objects.LocalPlayer;
             if(!writeArmed||!client.IsLoggedIn||player==null)writer.Stop(player?.Address??0);
-            else writer.Tick(player.Address,now,writeAmplitude);
+            else writer.Tick(player.Address,now);
             if(!probeEnabled||!client.IsLoggedIn||player==null)bones.Clear();
             else if(now>=nextProbe){nextProbe=now+.1; bones.Sample(player.Address);}
             hasPlayer=client.IsLoggedIn&&player!=null;
@@ -91,7 +93,7 @@ public sealed class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){writer.Stop(objects.LocalPlayer?.Address??0);writeArmed=false;run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.0 - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.1 - Preview",ref open);try{if(!draw)return;
         ImGui.Checkbox("English UI",ref english);
         ImGui.TextUnformatted(T("預覽模式 + 選擇性短時間骨骼寫回實驗","Preview + optional short bone writeback experiment"));
         ImGui.TextUnformatted(T($"更新頻率: {(frameMs>0?1000/frameMs:0):F1} Hz | 解算: {solverMs:F3} ms | 子步: {substeps}",$"Update rate: {(frameMs>0?1000/frameMs:0):F1} Hz | Solver: {solverMs:F3} ms | Substeps: {substeps}"));
@@ -175,6 +177,7 @@ public sealed class Plugin : IDalamudPlugin {
         ImGui.TextUnformatted(T($"骨骼: {bones.Items.Length} | Pose: {bones.PoseIndex} | 讀取: {bones.ElapsedMs:F2} ms",$"Bones: {bones.Items.Length} | Pose: {bones.PoseIndex} | Read: {bones.ElapsedMs:F2} ms"));
         if(bones.Items.Length==0)return;
         ImGui.Checkbox(T("側面投影","Side projection"),ref sideView);
+        ImGui.SameLine();ImGui.Checkbox(T("只顯示裙擺骨骼","Skirt bones only"),ref skirtOnly);
         var size=new Vector2(Math.Max(100,ImGui.GetContentRegionAvail().X),260);
         var top=ImGui.GetCursorScreenPos();var dl=ImGui.GetWindowDrawList();
         dl.AddRectFilled(top,top+size,0xFF202027);
@@ -184,9 +187,9 @@ public sealed class Plugin : IDalamudPlugin {
         foreach(var b in items){var p=Axis(b.Position);lo=Vector2.Min(lo,p);hi=Vector2.Max(hi,p);}
         var extent=Vector2.Max(hi-lo,new Vector2(.1f));float scale=Math.Min((size.X-20)/extent.X,(size.Y-20)/extent.Y);
         Vector2 Project(Vector3 p)=>top+size*.5f+(Axis(p)-(lo+hi)*.5f)*scale;
-        for(int i=0;i<items.Length;i++){var b=items[i];var p=Project(b.Position);if(b.Parent>=0&&b.Parent<items.Length)dl.AddLine(p,Project(items[b.Parent].Position),0xFFB9C385,1);dl.AddCircleFilled(p,1.8f,0xFF66A9F0);}
+        for(int i=0;i<items.Length;i++){var b=items[i];if(skirtOnly&&!b.Name.StartsWith("j_sk_",StringComparison.Ordinal))continue;var p=Project(b.Position);if(b.Parent>=0&&b.Parent<items.Length)dl.AddLine(p,Project(items[b.Parent].Position),0xFFB9C385,1);dl.AddCircleFilled(p,1.8f,0xFF66A9F0);}
         ImGui.Dummy(size);
-        foreach(var name in new[]{"n_root","j_kosi","j_sebo_a","j_sebo_b","j_sebo_c","j_kubi","j_kao","j_ude_a_l","j_ude_a_r","j_mune_l","j_mune_r","j_sk_f_a_l","j_sk_f_a_r"}){
+        foreach(var name in skirtOnly?items.Where(b=>b.Name.StartsWith("j_sk_",StringComparison.Ordinal)).Select(b=>b.Name).ToArray():new[]{"n_root","j_kosi","j_sebo_a","j_sebo_b","j_sebo_c","j_kubi","j_kao","j_ude_a_l","j_ude_a_r","j_mune_l","j_mune_r","j_sk_f_a_l","j_sk_f_a_r"}){
             var index=Array.FindIndex(items,b=>b.Name==name);
             if(index<0)continue;var b=items[index];var p=b.Position;var q=b.Rotation;
             ImGui.TextUnformatted($"{name}: ({p.X:F3}, {p.Y:F3}, {p.Z:F3}) q({q.X:F2}, {q.Y:F2}, {q.Z:F2}, {q.W:F2})");
@@ -195,14 +198,27 @@ public sealed class Plugin : IDalamudPlugin {
     }
     void DrawWriteback(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.4A：遊戲內骨骼寫回探針（實驗性）","V0.4A: in-game bone writeback probe (experimental)"));
+        ImGui.TextUnformatted(T("V0.4B：固定偏移與寫回診斷","V0.4B: fixed offset and writeback diagnostics"));
         ImGui.TextWrapped(T("僅 13.0.0.16、敖龍女性 c1401、上衣 e6162。請穿 V5C 水手服與無裙擺的長褲，離開 GPose，暫停其他姿勢編輯。共享裙擺骨骼可能影響其他裝備。非正式衣物模擬；有崩潰及動畫競爭風險。","Only 13.0.0.16, c1401, top e6162. Equip V5C and trousers, leave GPose and stop other pose editors. Shared skirt bones can affect other equipment. Experimental; crash and animation race risk."));
         if(ImGui.Checkbox(T("我已確認測試衣物，允許短時間寫回","I confirm test outfit; allow short write probe"),ref writeArmed)&&!writeArmed)writer.Stop(objects.LocalPlayer?.Address??0);
-        ImGui.SliderFloat(T("最大測試位移 (m)","Maximum test displacement (m)"),ref writeAmplitude,.005f,.03f);
-        if(writeArmed&&!writer.Active&&ImGui.Button(T("開始 4 秒寫回測試","Start 4-second write probe")))writer.Start();
+        if(!writer.Active){
+            ImGui.SliderFloat(T("固定偏移 (m)","Fixed offset (m)"),ref writeAmplitude,.005f,.05f);
+            if(ImGui.RadioButton(T("雙側","Both"),writeSide==0))writeSide=0;
+            ImGui.SameLine();if(ImGui.RadioButton(T("左側","Left"),writeSide==1))writeSide=1;
+            ImGui.SameLine();if(ImGui.RadioButton(T("右側","Right"),writeSide==2))writeSide=2;
+            if(writeArmed&&ImGui.Button(T("開始 4 秒固定偏移","Start 4-second fixed offset")))writer.Start(writeSide,writeAmplitude);
+        }
         if(ImGui.Button(T("停止寫回","Stop writeback"))){writeArmed=false;writer.Stop(objects.LocalPlayer?.Address??0);}
         ImGui.TextUnformatted(writer.Status);
         ImGui.TextUnformatted($"Writes: {writer.Writes} | Top: {writer.TopId} | Race: {writer.RaceId}");
+        ImGui.TextUnformatted(T($"立即讀回：符合 {writer.ReadbackMatches} / 不符或失敗 {writer.ReadbackMisses}",$"Immediate readback: match {writer.ReadbackMatches} / mismatch or failed {writer.ReadbackMisses}"));
+        ImGui.TextUnformatted(T($"下次更新：保留 {writer.NextMatches} / 改變 {writer.NextChanged}",$"Next update: retained {writer.NextMatches} / changed {writer.NextChanged}"));
+        foreach(var sample in writer.Readings){
+            ImGui.TextUnformatted(sample.Name);
+            ImGui.TextUnformatted($"X (m): {sample.Before:F4} -> {sample.Target:F4} -> {sample.After:F4}");
+            ImGui.TextUnformatted($"Next delta (mm): {(sample.NextDifference.HasValue?(sample.NextDifference.Value*1000).ToString("F2"):"--")}");
+        }
+        ImGui.TextWrapped(T("下一次 Framework.Update 的讀值不是渲染結果；數值改變只能說明其間有其他更新。","Next Framework.Update is not render output; a changed value only indicates an intervening update."));
         ImGui.TextWrapped(T("若變形未恢復，請停用插件後 /penumbra redraw self 或重新登入。此測試只寫裙擺 B/C 模型空間平移；不使用 XPBD 結果，不代表已具備碰撞寫回。","If deformation remains, disable plugin and redraw or relog. Only B/C model-space translations; not XPBD writeback."));
     }
     public void Dispose(){writer.Stop(objects.LocalPlayer?.Address??0);framework.Update-=Update;pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Show;pi.UiBuilder.OpenMainUi-=Show;commands.RemoveHandler("/xivcloth");}

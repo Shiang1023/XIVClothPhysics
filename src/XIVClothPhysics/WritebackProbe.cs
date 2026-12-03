@@ -16,8 +16,19 @@ internal sealed unsafe partial class SkeletonProbe {
         [DllImport("kernel32.dll",SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
         static extern bool WriteProcessMemory(nint process,nint address,void* buffer,nuint size,out nuint bytesWritten);
         readonly record struct Identity(nint Player,nint Draw,nint Skeleton,nint Pose,nint Data);
-        readonly record struct Target(nint Address,int Side);
-        readonly record struct Applied(nint Address,Vector3 Original,Vector3 Written);
+        readonly record struct Target(nint Address,int Side,string Name);
+        readonly record struct Applied(nint Address,float Original,float Written);
+        internal readonly record struct Reading(string Name,float Before,float Target,float After,float? NextDifference);
+        readonly Dictionary<nint,float> baselines=new();
+        readonly List<Reading> readings=new();
+        public IReadOnlyList<Reading> Readings=>readings;
+        public int ReadbackMatches {get;private set;}
+        public int ReadbackMisses {get;private set;}
+        public int NextMatches {get;private set;}
+        public int NextChanged {get;private set;}
+        int selectedSide;
+        float fixedAmplitude;
+        const float Epsilon=.0001f;
         Identity identity;
         readonly List<Applied> previous=new();
         bool requested;
@@ -27,10 +38,15 @@ internal sealed unsafe partial class SkeletonProbe {
         public int Writes {get;private set;}
         public ushort TopId {get;private set;}
         public ushort RaceId {get;private set;}
-        public void Start(){if(requested)return;requested=true;began=-1;Writes=0;Status="Requested; checking target";}
-        static bool Write(nint address,Vector3 v){
-            if(!Finite(v))return false;
-            return WriteProcessMemory(GetCurrentProcess(),address,&v,(nuint)sizeof(Vector3),out var got)&&got==(nuint)sizeof(Vector3);
+        public void Start(int side,float amplitude){
+            if(requested||!float.IsFinite(amplitude)||side<0||side>2)return;
+            selectedSide=side;fixedAmplitude=Math.Clamp(amplitude,.005f,.05f);
+            requested=true;began=-1;Writes=ReadbackMatches=ReadbackMisses=NextMatches=NextChanged=0;
+            baselines.Clear();readings.Clear();Status="Requested; checking target";
+        }
+        static bool Write(nint address,float v){
+            if(!float.IsFinite(v))return false;
+            return WriteProcessMemory(GetCurrentProcess(),address,&v,(nuint)sizeof(float),out var got)&&got==(nuint)sizeof(float);
         }
         bool Resolve(nint player,out Identity id,out Target[] targets){
             id=default;targets=Array.Empty<Target>();TopId=RaceId=0;
@@ -63,7 +79,7 @@ internal sealed unsafe partial class SkeletonProbe {
                 foreach(int i in new[]{b,c}){
                     var t=transforms[i].Translation;var v=new Vector3(t.X,t.Y,t.Z);
                     if(!Finite(v)||v.LengthSquared()>100)return false;
-                    list.Add(new((nint)(pose.ModelPose.Data+i),suffix=="_l"?1:-1));
+                    list.Add(new((nint)(pose.ModelPose.Data+i),suffix=="_l"?1:-1,names[i]));
                 }
             }
             id=new(player,draw,(nint)ch.Skeleton,poseAddress,(nint)pose.ModelPose.Data);
@@ -87,44 +103,54 @@ internal sealed unsafe partial class SkeletonProbe {
                     // Restore only the still-identical values on the still-identical live pose.
                     if(player!=identity.Player||!Resolve(player,out var current,out var targets)||current!=identity)restored=false;
                     else foreach(var a in previous){
-                        if(!targets.Any(t=>t.Address==a.Address)||!Current(identity)||!Read<Vector3>(a.Address,out var v)){restored=false;continue;}
+                        if(!targets.Any(t=>t.Address==a.Address)||!Current(identity)||!Read<float>(a.Address,out var v)){restored=false;continue;}
                         if(v==a.Written&&!Write(a.Address,a.Original))restored=false;
                     }
                 }
             }catch{restored=false;}
-            finally{previous.Clear();identity=default;Status=restored?"Stopped; matching values restored or animation already replaced them":"Stopped; redraw/relog recommended (pose changed or restore unavailable)";}
+            finally{previous.Clear();baselines.Clear();identity=default;Status=restored?"Stopped; matching values restored or animation already replaced them":"Stopped; redraw/relog recommended (pose changed or restore unavailable)";}
         }
-        public void Tick(nint player,double now,float amplitude){
+        public void Tick(nint player,double now){
             if(!requested)return;
             try{
-                if(!Resolve(player,out var current,out var targets)){
+                if(!Resolve(player,out var current,out var allTargets)){
                     Stop(player);Status="Blocked: outfit/race/pose/chain check failed; redraw if needed";return;
                 }
                 if(began<0){began=now;identity=current;}
                 if(current!=identity||now-began>=4){Stop(player);return;}
-                if(!float.IsFinite(amplitude)){Stop(player);return;}
-                float amount=Math.Clamp(amplitude,.005f,.03f)*MathF.Sin((float)(now-began)*2*MathF.PI);
-                var next=new List<Applied>();
-                // Validate and stage all four translations before writing any.
+                var targets=allTargets.Where(t=>selectedSide==0||(selectedSide==1?t.Side==1:t.Side==-1)).ToArray();
+                var next=new List<(Target Target,Applied Value,float Before,float? NextDifference)>();
+                // Fixed model-space X target anchored to the first sample. No sine wave or accumulating offset.
                 foreach(var t in targets){
-                    if(!Read<Vector3>(t.Address,out var observed)||!Finite(observed)||observed.LengthSquared()>100){Stop(player);return;}
+                    if(!Read<float>(t.Address,out var observed)||!float.IsFinite(observed)||MathF.Abs(observed)>10){Stop(player);return;}
+                    if(!baselines.TryGetValue(t.Address,out var baseline)){baseline=observed;baselines.Add(t.Address,baseline);}
                     var last=previous.FindIndex(a=>a.Address==t.Address);
-                    var original=last>=0&&observed==previous[last].Written?previous[last].Original:observed;
-                    next.Add(new(t.Address,original,original+new Vector3(t.Side*amount,0,0)));
+                    float? diff=last>=0?observed-previous[last].Written:null;
+                    if(diff.HasValue){if(MathF.Abs(diff.Value)<=Epsilon)NextMatches++;else NextChanged++;}
+                    float original=last>=0&&observed==previous[last].Written?previous[last].Original:observed;
+                    float goal=baseline+t.Side*fixedAmplitude;
+                    if(MathF.Abs(goal-observed)>.075f){Stop(player);Status="Stopped: pose moved too far; stand still and retry";return;}
+                    next.Add((t,new(t.Address,original,goal),observed,diff));
                 }
-                // Keep recovery records from previous tick until all writes succeed.
-                foreach(var a in next){
-                    var index=previous.FindIndex(p=>p.Address==a.Address);
-                    if(!Current(identity)||!Read<Vector3>(a.Address,out var observed)||
-                       (observed!=a.Original&&(index<0||observed!=previous[index].Written))){
+                readings.Clear();
+                foreach(var n in next){
+                    var a=n.Value;
+                    int index=previous.FindIndex(p=>p.Address==a.Address);
+                    if(!Current(identity)||!Read<float>(a.Address,out var observed)||observed!=n.Before){
                         Stop(player);Status="Stopped: pose changed during write; redraw if needed";return;
                     }
+                    // Change X only; leave current Y/Z and quaternion untouched.
                     if(!Write(a.Address,a.Written)){
                         Stop(player);Status="Stopped: write failed; redraw if needed";return;
                     }
                     if(index<0)previous.Add(a);else previous[index]=a;Writes++;
+                    if(!Current(identity)||!Read<float>(a.Address,out var after)||!float.IsFinite(after)){
+                        ReadbackMisses++;Stop(player);Status="Stopped: readback unavailable; redraw if needed";return;
+                    }
+                    if(MathF.Abs(after-a.Written)<=Epsilon)ReadbackMatches++;else ReadbackMisses++;
+                    readings.Add(new(n.Target.Name,n.Before,a.Written,after,n.NextDifference));
                 }
-                Status=$"Probe running: {4-(now-began):F1}s | shared skirt B/C translation";
+                Status=$"Fixed X probe: {4-(now-began):F1}s | {fixedAmplitude*1000:F0} mm";
             }catch(Exception ex){Stop(player);Status="Probe stopped: "+ex.GetType().Name+"; redraw if needed";}
         }
     }

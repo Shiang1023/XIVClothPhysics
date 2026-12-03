@@ -93,7 +93,7 @@ public sealed class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){postPhysics.Stop();postProbeEnabled=false;run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.3 - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.4 - Preview",ref open);try{if(!draw)return;
         ImGui.Checkbox("English UI",ref english);
         ImGui.TextUnformatted(T("唯讀骨骼診斷：本版停用衣物寫回","Read-only bone diagnostics: garment writeback disabled"));
         ImGui.TextUnformatted(T($"更新頻率: {(frameMs>0?1000/frameMs:0):F1} Hz | 解算: {solverMs:F3} ms | 子步: {substeps}",$"Update rate: {(frameMs>0?1000/frameMs:0):F1} Hz | Solver: {solverMs:F3} ms | Substeps: {substeps}"));
@@ -198,17 +198,18 @@ public sealed class Plugin : IDalamudPlugin {
     }
     void DrawPostPhysics(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.4C2：原生物理取樣診斷","V0.4C2: physics sampling diagnostics"));
-        ImGui.TextWrapped(T("台服 API13 Brio 來源候選函式。只觀察原函式前後骨骼，不寫入骨骼、不跳過原函式。Hook 本身仍有相容性及崩潰風險。","Candidate function from Taiwan API13 Brio. Observe before/after original; no bone writes or original suppression. Hook compatibility/crash risk remains."));
-        ImGui.Checkbox(T("啟用原生物理呼叫診斷（10 秒）","Enable native physics call diagnostic (10s)"),ref postProbeEnabled);
+        ImGui.TextUnformatted(T("V0.4C3：模型空間同步診斷","V0.4C3: model-space sync diagnostics"));
+        ImGui.TextWrapped(T("觀察台服 SyncModelSpace 原函式，僅取樣本機基礎骨架的相符姿勢。不主動同步、不寫入骨骼。Hook 仍有相容性及崩潰風險。","Observe natural SyncModelSpace calls matching local base poses. No forced sync or pose writes. Hook compatibility/crash risk remains."));
+        ImGui.Checkbox(T("啟用模型空間同步診斷（10 秒）","Enable model-space sync diagnostic (10s)"),ref postProbeEnabled);
         ImGui.TextUnformatted(postPhysics.Status);
-        ImGui.TextUnformatted($"Calls: {postPhysics.Calls} | Samples: {postPhysics.Samples} | Skipped: {postPhysics.Skipped}");
+        ImGui.TextUnformatted($"Calls: {postPhysics.Calls} | Matched local: {postPhysics.Matched}");
+        ImGui.TextUnformatted($"Samples: {postPhysics.Samples} | Skipped: {postPhysics.Skipped}");
         ImGui.TextUnformatted($"Before OK: {postPhysics.BeforeOk} | After OK: {postPhysics.AfterOk}");
         ImGui.TextUnformatted($"Framework OK: {postPhysics.FrameworkOk}/{postPhysics.FrameworkAttempts}");
         void ShowCapture(string label,PostPhysicsProbe.CaptureResult c){
             ImGui.TextWrapped(label+": "+c.Reason);
             if(c.Value is { } v){
-                ImGui.TextUnformatted($"Pose: {v.Pose} | Bones: {v.Count} | B/C X: {v.B:F5} / {v.C:F5}");
+                ImGui.TextUnformatted($"Pose: {v.Pose} | {v.Space} | Bones: {v.Count} | B/C X: {v.B:F5} / {v.C:F5}");
             }
         }
         if(postPhysics.FrameworkLatest is { } f)ShowCapture("Framework",f);
@@ -216,10 +217,10 @@ public sealed class Plugin : IDalamudPlugin {
         if(s!=null){
             ImGui.TextUnformatted($"Thread: {s.ThreadId} | Native call: {s.NativeMs:F3} ms");
             ShowCapture("Before",s.Before);ShowCapture("After",s.After);
-            if(s.Before.Value is { } b&&s.After.Value is { } a&&b.Pose==a.Pose&&b.Count==a.Count)
+            if(s.Before.Value is { } b&&s.After.Value is { } a&&b.Pose==a.Pose&&b.Count==a.Count&&b.Space==a.Space)
                 ImGui.TextUnformatted($"Delta B/C (mm): {(a.B-b.B)*1000:F2} / {(a.C-b.C)*1000:F2}");
         }
-        ImGui.TextWrapped(T("取樣最多 5 Hz，Hook 10 秒後自動停用。Calls 是全域函式呼叫數，不等於本機角色更新數；讀取成功不代表最終渲染採用該姿勢。","Samples capped at 5 Hz; hook stops after 10s. Calls count global function calls, not local-character updates. A snapshot does not establish final render pose."));
+        ImGui.TextWrapped(T("取樣最多 5 Hz，10 秒停止。Matched local 是姿勢指標相符的呼叫；Local 與 Model 座標不可直接相減。同步成功不代表已到最終渲染階段。","5 Hz max, 10s timeout. Matched local means pose pointer matched. Local and Model coordinates cannot be subtracted directly. Sync does not establish render stage."));
     }
     public void Dispose(){postPhysics.Dispose();framework.Update-=Update;pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Show;pi.UiBuilder.OpenMainUi-=Show;commands.RemoveHandler("/xivcloth");}
 }

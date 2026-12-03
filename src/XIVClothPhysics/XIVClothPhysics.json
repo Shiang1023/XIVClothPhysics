@@ -2,11 +2,11 @@
   "Author": "Shiang1023",
   "Name": "XIV Cloth Physics - Preview",
   "InternalName": "XIVClothPhysics",
-  "AssemblyVersion": "0.4.5.0",
+  "AssemblyVersion": "0.4.6.0",
   "DalamudApiLevel": 13,
   "ApplicableVersion": "any",
   "Punchline": "Experimental post-physics bone offset",
-  "Description": "繁中服 API13 開發版：原生物理更新後單側固定骨骼偏移實驗。非正式衣物物理。",
+  "Description": "繁中服 API13 開發版：原生物理後固定偏移，區分同步未就緒與骨架失效。非正式衣物物理。",
   "RepoUrl": "https://github.com/Shiang1023/XIVClothPhysics",
   "LoadPriority": 0,
   "Tags": [

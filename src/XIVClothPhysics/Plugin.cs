@@ -95,7 +95,7 @@ public sealed class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){postPhysics.Stop();postProbeEnabled=false;run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.5 - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.6 - Preview",ref open);try{if(!draw)return;
         ImGui.Checkbox("English UI",ref english);
         ImGui.TextUnformatted(T("布料預覽 + 原生物理後短時間寫回實驗","Cloth preview + short post-physics write experiment"));
         ImGui.TextUnformatted(T($"更新頻率: {(frameMs>0?1000/frameMs:0):F1} Hz | 解算: {solverMs:F3} ms | 子步: {substeps}",$"Update rate: {(frameMs>0?1000/frameMs:0):F1} Hz | Solver: {solverMs:F3} ms | Substeps: {substeps}"));
@@ -200,7 +200,7 @@ public sealed class Plugin : IDalamudPlugin {
     }
     void DrawPostPhysics(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.4D：原生物理後固定偏移實驗","V0.4D: post-physics fixed offset experiment"));
+        ImGui.TextUnformatted(T("V0.4D2：原生物理後固定偏移診斷","V0.4D2: post-physics fixed offset diagnostics"));
         ImGui.TextWrapped(T("僅 13.0.0.16、c1401、e6162；請穿 V5C 水手服及長褲，站著不動，離開 GPose，停用其他姿勢插件。本版呼叫 Havok 存取函式，可能改變同步旗標及造成崩潰。","13.0.0.16, c1401, e6162 only. Equip V5C and trousers, stand still, leave GPose and unload other pose plugins. Native pose access can change sync flags and may crash."));
         if(ImGui.Checkbox(T("我已確認測試衣物並了解實驗風險","I confirm test outfit and understand risk"),ref postWriteConsent)&&!postWriteConsent){postProbeEnabled=false;postPhysics.Stop();}
         if(!postProbeEnabled){
@@ -212,6 +212,8 @@ public sealed class Plugin : IDalamudPlugin {
         if(ImGui.Button(T("緊急停止","Emergency stop"))){postProbeEnabled=false;postWriteConsent=false;postPhysics.Stop();}
         ImGui.TextWrapped(postPhysics.Status);
         ImGui.TextUnformatted($"Calls: {postPhysics.Calls} | Writes: {postPhysics.Writes} | Skipped: {postPhysics.Skipped}");
+        ImGui.TextUnformatted($"Ready: {postPhysics.Ready} | Unsynced: {postPhysics.Unsynced}");
+        ImGui.TextWrapped("Last gate: "+postPhysics.LastGate);
         ImGui.TextUnformatted($"Readback matches: {postPhysics.Matches} | misses: {postPhysics.Misses}");
         ImGui.TextUnformatted($"Restored: {postPhysics.Restored} | Replaced: {postPhysics.Replaced}");
         if(postPhysics.Latest is { } s){

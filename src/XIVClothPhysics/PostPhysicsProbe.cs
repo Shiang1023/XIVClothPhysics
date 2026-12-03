@@ -27,7 +27,11 @@ internal sealed class PostPhysicsProbe : IDisposable {
         public int Done,Busy;
     }
     Session? session;
-    int active,calls,writes,skipped,matches,misses,restored,replaced;
+    int active,calls,writes,skipped,matches,misses,restored,replaced,unsynced,ready;
+    string lastGate="Not sampled";
+    public string LastGate=>Volatile.Read(ref lastGate);
+    public int Unsynced=>Volatile.Read(ref unsynced);
+    public int Ready=>Volatile.Read(ref ready);
     bool disposed,disableFailed;
     string status="Idle - no hook active";
     public string Status=>Volatile.Read(ref status);
@@ -48,10 +52,10 @@ internal sealed class PostPhysicsProbe : IDisposable {
         var s=Volatile.Read(ref session);
         if(Volatile.Read(ref active)!=0&&s!=null){
             if(Volatile.Read(ref s.Done)!=0){Stop();return false;}
-            if(Stopwatch.GetTimestamp()>=s.End){SetStatus("Timeout; recovery may be incomplete. Redraw if needed.");Stop();return false;}
-            if(player!=s.Target.Player||!SkeletonProbe.CurrentWriteTarget(s.Target)){
-                SetStatus("Target changed or unavailable; redraw if needed");Stop();return false;
-            }
+            if(Stopwatch.GetTimestamp()>=s.End){SetStatus(Writes==0?"Finished: no writes accepted; see gate diagnostics":"Timeout; recovery may be incomplete. Redraw if needed.");Stop();return false;}
+            if(player!=s.Target.Player){SetStatus("Player changed; redraw if needed");Stop();return false;}
+            var gate=SkeletonProbe.InspectTarget(s.Target,out var reason);
+            if(gate==SkeletonProbe.TargetState.Invalid){SetStatus("Framework stopped: "+reason+"; redraw if needed");Stop();return false;}
             return true;
         }
         try{
@@ -64,6 +68,7 @@ internal sealed class PostPhysicsProbe : IDisposable {
             }
             Interlocked.Exchange(ref calls,0);Interlocked.Exchange(ref writes,0);Interlocked.Exchange(ref skipped,0);
             Interlocked.Exchange(ref matches,0);Interlocked.Exchange(ref misses,0);Interlocked.Exchange(ref restored,0);Interlocked.Exchange(ref replaced,0);
+            Interlocked.Exchange(ref unsynced,0);Interlocked.Exchange(ref ready,0);Volatile.Write(ref lastGate,"Not sampled");
             Volatile.Write(ref latest,null);
             Volatile.Write(ref session,new Session(target,Math.Clamp(offset,.005f,.05f),Stopwatch.GetTimestamp()));
             Volatile.Write(ref active,1);hook.Enable();SetStatus("Running: native post-physics single-side offset");return true;
@@ -103,9 +108,19 @@ internal sealed class PostPhysicsProbe : IDisposable {
         if(Interlocked.CompareExchange(ref s.Busy,1,0)!=0){Interlocked.Increment(ref skipped);return result;}
         try{
             if(Volatile.Read(ref active)==0||!ReferenceEquals(s,Volatile.Read(ref session)))return result;
-            if(!SkeletonProbe.CurrentWriteTarget(s.Target)){
-                Interlocked.Increment(ref skipped);SetStatus("Pose unavailable after physics; stopped. Redraw if needed.");
+            var gate=SkeletonProbe.InspectTarget(s.Target,out var reason);
+            Volatile.Write(ref lastGate,reason);
+            if(gate==SkeletonProbe.TargetState.Unsynchronized){
+                Interlocked.Increment(ref unsynced);Interlocked.Increment(ref skipped);
+                return result; // never invoke native accessor or write on this sample
+            }
+            if(gate==SkeletonProbe.TargetState.Invalid){
+                Interlocked.Increment(ref skipped);SetStatus("Stopped after physics: "+reason+"; redraw if needed.");
                 Volatile.Write(ref s.Done,1);return result;
+            }
+            Interlocked.Increment(ref ready);
+            if(Stopwatch.GetTimestamp()>=s.EndWrite&&Writes==0){
+                SetStatus("Finished: no writes accepted; see gate diagnostics");Volatile.Write(ref s.Done,1);return result;
             }
             bool ok=true;
             if(Stopwatch.GetTimestamp()<s.EndWrite){

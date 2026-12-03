@@ -43,15 +43,25 @@ internal sealed unsafe partial class SkeletonProbe {
         target=new(player,draw,(nint)ch.Skeleton,poseAddr,(nint)pose.Skeleton,(nint)pose.ModelPose.Data,n,a,b,c,side);
         return CurrentWriteTarget(target);
     }
-    internal static bool CurrentWriteTarget(WriteTarget t){
-        if(!Read<GameObject>(t.Player,out var obj)||(nint)obj.DrawObject!=t.Draw)return false;
-        if(!Read<Human>(t.Draw,out var h)||h.Top.Id!=6162||h.RaceSexId!=1401||h.SlotNeedsUpdateBitfield!=0)return false;
-        if(!Read<CharacterBase>(t.Draw,out var ch)||(nint)ch.Skeleton!=t.Skeleton)return false;
-        if(!Read<Skeleton>(t.Skeleton,out var sk)||sk.PartialSkeletonCount<1||sk.PartialSkeletonCount>32||sk.PartialSkeletons==null)return false;
-        if(!Read<PartialSkeleton>((nint)sk.PartialSkeletons,out var part)||(nint)part.GetHavokPose(0)!=t.Pose)return false;
-        return Read<hkaPose>(t.Pose,out var pose)&&(nint)pose.Skeleton==t.Rig&&(nint)pose.ModelPose.Data==t.Data&&
-               pose.ModelPose.Length==t.Count&&pose.ModelPose.Capacity>=t.Count&&pose.LocalPose.Data!=null&&
-               pose.LocalPose.Length==t.Count&&pose.LocalPose.Capacity>=t.Count&&(pose.LocalInSync!=0||pose.ModelInSync!=0);
+    internal enum TargetState { Ready, Unsynchronized, Invalid }
+    internal static bool CurrentWriteTarget(WriteTarget t)=>InspectTarget(t,out _)==TargetState.Ready;
+    internal static TargetState InspectTarget(WriteTarget t,out string reason){
+        reason="Player/draw identity changed";
+        if(!Read<GameObject>(t.Player,out var obj)||(nint)obj.DrawObject!=t.Draw)return TargetState.Invalid;
+        reason="Outfit/race/slot update check failed";
+        if(!Read<Human>(t.Draw,out var h)||h.Top.Id!=6162||h.RaceSexId!=1401||h.SlotNeedsUpdateBitfield!=0)return TargetState.Invalid;
+        reason="Skeleton identity changed";
+        if(!Read<CharacterBase>(t.Draw,out var ch)||(nint)ch.Skeleton!=t.Skeleton)return TargetState.Invalid;
+        reason="Partial skeleton unavailable";
+        if(!Read<Skeleton>(t.Skeleton,out var sk)||sk.PartialSkeletonCount<1||sk.PartialSkeletonCount>32||sk.PartialSkeletons==null)return TargetState.Invalid;
+        reason="Pose 0 identity changed";
+        if(!Read<PartialSkeleton>((nint)sk.PartialSkeletons,out var part)||(nint)part.GetHavokPose(0)!=t.Pose)return TargetState.Invalid;
+        reason="Pose header/rig/buffer identity or length changed";
+        if(!Read<hkaPose>(t.Pose,out var pose)||(nint)pose.Skeleton!=t.Rig||(nint)pose.ModelPose.Data!=t.Data||
+           pose.ModelPose.Length!=t.Count||pose.ModelPose.Capacity<t.Count||pose.LocalPose.Data==null||
+           pose.LocalPose.Length!=t.Count||pose.LocalPose.Capacity<t.Count)return TargetState.Invalid;
+        reason=$"Model sync={pose.ModelInSync}; Local sync={pose.LocalInSync}";
+        return pose.LocalInSync!=0||pose.ModelInSync!=0?TargetState.Ready:TargetState.Unsynchronized;
     }
     [DllImport("kernel32.dll",SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
     static extern bool WriteProcessMemory(nint process,nint address,void* buffer,nuint size,out nuint bytesWritten);

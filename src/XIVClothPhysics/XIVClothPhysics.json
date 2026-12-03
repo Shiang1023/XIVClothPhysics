@@ -2,11 +2,11 @@
   "Author": "Shiang1023",
   "Name": "XIV Cloth Physics - Preview",
   "InternalName": "XIVClothPhysics",
-  "AssemblyVersion": "0.4.2.0",
+  "AssemblyVersion": "0.4.3.0",
   "DalamudApiLevel": 13,
   "ApplicableVersion": "any",
   "Punchline": "Experimental post-physics hook diagnostics",
-  "Description": "繁中服 API13 開發版：原生骨骼物理呼叫前後唯讀取樣。舊寫回功能已停用，非實際衣物物理。",
+  "Description": "繁中服 API13 開發版：原生物理 Hook 前後獨立取樣及 Framework 對照診斷。無骨骼寫回。",
   "RepoUrl": "https://github.com/Shiang1023/XIVClothPhysics",
   "LoadPriority": 0,
   "Tags": [

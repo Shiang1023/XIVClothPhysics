@@ -93,7 +93,7 @@ public sealed class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){postPhysics.Stop();postProbeEnabled=false;run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.2 - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.4.3 - Preview",ref open);try{if(!draw)return;
         ImGui.Checkbox("English UI",ref english);
         ImGui.TextUnformatted(T("唯讀骨骼診斷：本版停用衣物寫回","Read-only bone diagnostics: garment writeback disabled"));
         ImGui.TextUnformatted(T($"更新頻率: {(frameMs>0?1000/frameMs:0):F1} Hz | 解算: {solverMs:F3} ms | 子步: {substeps}",$"Update rate: {(frameMs>0?1000/frameMs:0):F1} Hz | Solver: {solverMs:F3} ms | Substeps: {substeps}"));
@@ -198,19 +198,26 @@ public sealed class Plugin : IDalamudPlugin {
     }
     void DrawPostPhysics(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.4C：原生骨骼物理 Hook 診斷","V0.4C: native bone physics hook diagnostic"));
+        ImGui.TextUnformatted(T("V0.4C2：原生物理取樣診斷","V0.4C2: physics sampling diagnostics"));
         ImGui.TextWrapped(T("台服 API13 Brio 來源候選函式。只觀察原函式前後骨骼，不寫入骨骼、不跳過原函式。Hook 本身仍有相容性及崩潰風險。","Candidate function from Taiwan API13 Brio. Observe before/after original; no bone writes or original suppression. Hook compatibility/crash risk remains."));
         ImGui.Checkbox(T("啟用原生物理呼叫診斷（10 秒）","Enable native physics call diagnostic (10s)"),ref postProbeEnabled);
         ImGui.TextUnformatted(postPhysics.Status);
         ImGui.TextUnformatted($"Calls: {postPhysics.Calls} | Samples: {postPhysics.Samples} | Skipped: {postPhysics.Skipped}");
+        ImGui.TextUnformatted($"Before OK: {postPhysics.BeforeOk} | After OK: {postPhysics.AfterOk}");
+        ImGui.TextUnformatted($"Framework OK: {postPhysics.FrameworkOk}/{postPhysics.FrameworkAttempts}");
+        void ShowCapture(string label,PostPhysicsProbe.CaptureResult c){
+            ImGui.TextWrapped(label+": "+c.Reason);
+            if(c.Value is { } v){
+                ImGui.TextUnformatted($"Pose: {v.Pose} | Bones: {v.Count} | B/C X: {v.B:F5} / {v.C:F5}");
+            }
+        }
+        if(postPhysics.FrameworkLatest is { } f)ShowCapture("Framework",f);
         var s=postPhysics.Latest;
         if(s!=null){
-            ImGui.TextUnformatted($"Thread: {s.ThreadId} | Pose before/after: {s.Before.Pose}/{s.After.Pose}");
-            ImGui.TextUnformatted($"j_sk_f_b_l X (m): {s.Before.B:F5} -> {s.After.B:F5}");
-            ImGui.TextUnformatted($"j_sk_f_c_l X (m): {s.Before.C:F5} -> {s.After.C:F5}");
-            ImGui.TextUnformatted($"Delta B/C (mm): {(s.After.B-s.Before.B)*1000:F2} / {(s.After.C-s.Before.C)*1000:F2}");
-            ImGui.TextUnformatted($"Bone count: {s.Before.Count}/{s.After.Count}");
-            ImGui.TextUnformatted($"Native call: {s.NativeMs:F3} ms");
+            ImGui.TextUnformatted($"Thread: {s.ThreadId} | Native call: {s.NativeMs:F3} ms");
+            ShowCapture("Before",s.Before);ShowCapture("After",s.After);
+            if(s.Before.Value is { } b&&s.After.Value is { } a&&b.Pose==a.Pose&&b.Count==a.Count)
+                ImGui.TextUnformatted($"Delta B/C (mm): {(a.B-b.B)*1000:F2} / {(a.C-b.C)*1000:F2}");
         }
         ImGui.TextWrapped(T("取樣最多 5 Hz，Hook 10 秒後自動停用。Calls 是全域函式呼叫數，不等於本機角色更新數；讀取成功不代表最終渲染採用該姿勢。","Samples capped at 5 Hz; hook stops after 10s. Calls count global function calls, not local-character updates. A snapshot does not establish final render pose."));
     }

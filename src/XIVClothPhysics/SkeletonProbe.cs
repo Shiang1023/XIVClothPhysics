@@ -52,34 +52,40 @@ internal sealed unsafe partial class SkeletonProbe {
             if(!Read<CharacterBase>((nint)obj.DrawObject,out var character)||character.Skeleton==null){Clear("Skeleton unavailable");return;}
             if(!Read<Skeleton>((nint)character.Skeleton,out var skeleton)||skeleton.PartialSkeletonCount<1||skeleton.PartialSkeletonCount>32||skeleton.PartialSkeletons==null){Clear("Invalid partial skeleton");return;}
             if(!Read<PartialSkeleton>((nint)skeleton.PartialSkeletons,out var partial)){Clear("Base partial unavailable");return;}
+            var failures=new List<string>(4);
             for(int p=0;p<4;p++){
                 // GetHavokPose only indexes the copied struct's fixed-size pointer array.
                 nint address=(nint)partial.GetHavokPose(p);
-                if(!Read<hkaPose>(address,out var pose)||pose.Skeleton==null||pose.ModelInSync==0)continue;
-                if(!Read<hkaSkeleton>((nint)pose.Skeleton,out var rig))continue;
+                if(address==0){failures.Add($"P{p}: absent");continue;}
+                if(!Read<hkaPose>(address,out var pose)){failures.Add($"P{p}: header unreadable");continue;}
+                if(pose.Skeleton==null){failures.Add($"P{p}: rig absent");continue;}
+                if(pose.ModelInSync==0){failures.Add($"P{p}: model not synchronized");continue;}
+                if(!Read<hkaSkeleton>((nint)pose.Skeleton,out var rig)){failures.Add($"P{p}: rig unreadable");continue;}
                 int count=rig.Bones.Length;
-                if(count<1||count>1024||rig.ParentIndices.Length!=count||pose.ModelPose.Length!=count)continue;
-                if(rig.Bones.Capacity<count||rig.ParentIndices.Capacity<count||pose.ModelPose.Capacity<count)continue;
+                if(count<1||count>1024||rig.ParentIndices.Length!=count||pose.ModelPose.Length!=count){failures.Add($"P{p}: length mismatch ({count}/{rig.ParentIndices.Length}/{pose.ModelPose.Length})");continue;}
+                if(rig.Bones.Capacity<count||rig.ParentIndices.Capacity<count||pose.ModelPose.Capacity<count){failures.Add($"P{p}: capacity mismatch");continue;}
                 if(!ArrayRead<hkaBone>((nint)rig.Bones.Data,count,out var names)||
                    !ArrayRead<short>((nint)rig.ParentIndices.Data,count,out var parents)||
-                   !ArrayRead<hkQsTransformf>((nint)pose.ModelPose.Data,count,out var transforms))continue;
-                var output=new Bone[count];bool valid=true;
+                   !ArrayRead<hkQsTransformf>((nint)pose.ModelPose.Data,count,out var transforms)){failures.Add($"P{p}: array read failed");continue;}
+                var output=new Bone[count];bool valid=true;string invalidReason="";
                 for(int i=0;i<count;i++){
                     var t=transforms[i];var pos=new Vector3(t.Translation.X,t.Translation.Y,t.Translation.Z);
                     var rot=new Quaternion(t.Rotation.X,t.Rotation.Y,t.Rotation.Z,t.Rotation.W);
                     float len=rot.LengthSquared();int parent=parents[i];
-                    if(!Finite(pos)||pos.LengthSquared()>10000||!float.IsFinite(len)||len<.25f||len>4f||parent<-1||parent>=count||parent==i){valid=false;break;}
+                    if(!Finite(pos)||pos.LengthSquared()>10000||!float.IsFinite(len)||len<.25f||len>4f||parent<-1||parent>=count||parent==i){valid=false;invalidReason=$"invalid transform/parent at bone {i}";break;}
                     var nameAddress=(nint)((nuint)names[i].Name.StringAndFlag & ~(nuint)1);
-                    if(!NameRead(nameAddress,out var name)){valid=false;break;}
+                    if(!NameRead(nameAddress,out var name)){valid=false;invalidReason=$"name unreadable at bone {i}";break;}
                     output[i]=new(name,parent,pos,Quaternion.Normalize(rot));
                 }
-                if(!valid||!output.Any(b=>b.Name=="n_root"||b.Name=="j_kosi"))continue;
+                if(!valid){failures.Add($"P{p}: {invalidReason}");continue;}
+                if(!output.Any(b=>b.Name=="n_root"||b.Name=="j_kosi")){failures.Add($"P{p}: root missing");continue;}
                 // Verify pointers and sync state once more. This is not an atomic render-thread snapshot.
                 if(!Read<GameObject>(player,out var after)||after.DrawObject!=obj.DrawObject||
                    !Read<CharacterBase>((nint)after.DrawObject,out var chAfter)||chAfter.Skeleton!=character.Skeleton||
-                   !Read<hkaPose>(address,out var poseAfter)||poseAfter.ModelInSync==0||poseAfter.Skeleton!=pose.Skeleton||poseAfter.ModelPose.Data!=pose.ModelPose.Data)continue;
+                   !Read<hkaPose>(address,out var poseAfter)||poseAfter.ModelInSync==0||poseAfter.Skeleton!=pose.Skeleton||poseAfter.ModelPose.Data!=pose.ModelPose.Data){failures.Add($"P{p}: identity/sync changed during read");continue;}
                 Items=output;PoseIndex=p;Status="Synchronized base model-space snapshot";return;
             }
+            Status=string.Join(" | ",failures);
         }catch(Exception ex){Clear("Probe skipped: "+ex.GetType().Name);}
         finally{ElapsedMs=Stopwatch.GetElapsedTime(start).TotalMilliseconds;}
     }

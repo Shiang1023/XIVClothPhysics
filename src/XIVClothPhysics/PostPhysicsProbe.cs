@@ -17,14 +17,21 @@ internal sealed class PostPhysicsProbe : IDisposable {
     readonly IGameInteropProvider interop;
     Hook<Native>? hook;
     nint player;
-    int active,calls,samples,skipped;
+    int active,calls,samples,skipped,beforeOk,afterOk,frameworkOk,frameworkAttempts;
     long nextSample;
-    double deadline;
+    double deadline,nextFramework;
     bool disposed;
     public string Status {get;private set;}="Idle - no hook active";
     internal sealed record Point(int Pose,int Count,float B,float C);
-    internal sealed record Observation(Point Before,Point After,int ThreadId,double NativeMs);
+    internal sealed record CaptureResult(Point? Value,string Reason);
+    internal sealed record Observation(CaptureResult Before,CaptureResult After,int ThreadId,double NativeMs);
     Observation? latest;
+    CaptureResult? frameworkLatest;
+    public CaptureResult? FrameworkLatest=>Volatile.Read(ref frameworkLatest);
+    public int BeforeOk=>Volatile.Read(ref beforeOk);
+    public int AfterOk=>Volatile.Read(ref afterOk);
+    public int FrameworkOk=>Volatile.Read(ref frameworkOk);
+    public int FrameworkAttempts=>Volatile.Read(ref frameworkAttempts);
     public Observation? Latest=>Volatile.Read(ref latest);
     public int Calls=>Volatile.Read(ref calls);
     public int Samples=>Volatile.Read(ref samples);
@@ -35,6 +42,7 @@ internal sealed class PostPhysicsProbe : IDisposable {
         if(typeof(IDalamudPlugin).Assembly.GetName().Version?.ToString()!="13.0.0.16"){Stop();Status="Blocked: unsupported Dalamud assembly";return false;}
         if(Volatile.Read(ref active)!=0){
             if(now>=deadline||address!=Volatile.Read(ref player)){Stop();Status="Finished: hook disabled";return false;}
+            if(now>=nextFramework){nextFramework=now+1;var sample=Capture(address);Volatile.Write(ref frameworkLatest,sample);Interlocked.Increment(ref frameworkAttempts);if(sample.Value!=null)Interlocked.Increment(ref frameworkOk);}
             return true;
         }
         try {
@@ -43,19 +51,23 @@ internal sealed class PostPhysicsProbe : IDisposable {
                 hook=interop.HookFromAddress<Native>(ptr,Detour);
             }
             Interlocked.Exchange(ref calls,0);Interlocked.Exchange(ref samples,0);Interlocked.Exchange(ref skipped,0);
-            Interlocked.Exchange(ref nextSample,0);Volatile.Write(ref latest,null);
+            Interlocked.Exchange(ref beforeOk,0);Interlocked.Exchange(ref afterOk,0);Interlocked.Exchange(ref frameworkOk,0);Interlocked.Exchange(ref frameworkAttempts,0);
+            Interlocked.Exchange(ref nextSample,0);Volatile.Write(ref latest,null);Volatile.Write(ref frameworkLatest,null);nextFramework=now;
             Volatile.Write(ref player,address);deadline=now+10;
             Volatile.Write(ref active,1);
             hook.Enable();Status="Hook enabled: observing original physics call";
             return true;
         }catch(Exception e){Stop();Status="Hook unavailable: "+e.GetType().Name+" "+e.Message;return false;}
     }
-    static Point? Capture(nint address){
-        var s=new SkeletonProbe();s.Sample(address);
-        if(s.Items.Length==0)return null;
-        int b=Array.FindIndex(s.Items,x=>x.Name=="j_sk_f_b_l");
-        int c=Array.FindIndex(s.Items,x=>x.Name=="j_sk_f_c_l");
-        return b<0||c<0?null:new(s.PoseIndex,s.Items.Length,s.Items[b].Position.X,s.Items[c].Position.X);
+    static CaptureResult Capture(nint address){
+        try{
+            var s=new SkeletonProbe();s.Sample(address);
+            if(s.Items.Length==0)return new(null,s.Status);
+            int b=Array.FindIndex(s.Items,x=>x.Name=="j_sk_f_b_l");
+            int c=Array.FindIndex(s.Items,x=>x.Name=="j_sk_f_c_l");
+            if(b<0||c<0)return new(null,$"Pose {s.PoseIndex}: B/C bones missing (count {s.Items.Length})");
+            return new(new Point(s.PoseIndex,s.Items.Length,s.Items[b].Position.X,s.Items[c].Position.X),"OK");
+        }catch(Exception ex){return new(null,"Capture exception: "+ex.GetType().Name);}
     }
     nint Detour(nint a1){
         var original=hook!.Original;
@@ -64,19 +76,19 @@ internal sealed class PostPhysicsProbe : IDisposable {
         nint address=Volatile.Read(ref player);
         long now=Stopwatch.GetTimestamp(),next=Interlocked.Read(ref nextSample);
         bool take=address!=0&&now>=next&&Interlocked.CompareExchange(ref nextSample,now+Stopwatch.Frequency/5,next)==next;
-        Point? before=null;
-        if(take){try{before=Capture(address);}catch{before=null;}}
+        CaptureResult? before=null;
+        if(take)before=Capture(address);
         long start=Stopwatch.GetTimestamp();
         var result=original(a1);
         double ms=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        if(take&&Volatile.Read(ref active)!=0&&address==Volatile.Read(ref player)){
-            try{
-                var after=Capture(address);
-                if(before!=null&&after!=null&&before.Pose==after.Pose&&before.Count==after.Count){
-                    Volatile.Write(ref latest,new Observation(before,after,Environment.CurrentManagedThreadId,ms));
-                    Interlocked.Increment(ref samples);
-                }else Interlocked.Increment(ref skipped);
-            }catch{Interlocked.Increment(ref skipped);}
+        if(take&&before!=null&&Volatile.Read(ref active)!=0&&address==Volatile.Read(ref player)){
+            var after=Capture(address);
+            if(before.Value!=null)Interlocked.Increment(ref beforeOk);
+            if(after.Value!=null)Interlocked.Increment(ref afterOk);
+            if(before.Value is { } b&&after.Value is { } a&&b.Pose==a.Pose&&b.Count==a.Count)
+                Interlocked.Increment(ref samples);
+            else Interlocked.Increment(ref skipped);
+            Volatile.Write(ref latest,new Observation(before,after,Environment.CurrentManagedThreadId,ms));
         }
         return result;
     }

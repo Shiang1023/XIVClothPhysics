@@ -15,7 +15,7 @@ namespace XIVClothPhysics;
 // Layout reference: yanmucorp/FFXIVClientStructs e95eb0de74e54be840b15097ef65b6b252ba3c6f.
 // No direct pointer dereference, native animation calls, sync calls, hooks or writes.
 // ReadProcessMemory copies bounded snapshots of this process; it cannot guarantee a coherent animation frame.
-internal sealed unsafe class SkeletonProbe {
+internal sealed unsafe partial class SkeletonProbe {
     internal readonly record struct Bone(string Name,int Parent,Vector3 Position,Quaternion Rotation);
     public Bone[] Items {get;private set;}=Array.Empty<Bone>();
     public string Status {get;private set;}="Not sampled";

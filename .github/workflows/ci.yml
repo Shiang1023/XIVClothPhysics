@@ -13,5 +13,5 @@ jobs:
         with:
           dotnet-version: '9.0.x'
       - run: dotnet run --project tests/Cloth.Smoke -c Release
-      - name: Validate repository stays unpublished
-        run: python -c "import json; assert json.load(open('repo.json')) == []"
+      - name: Validate published repository and package
+        run: python scripts/verify-repo.py

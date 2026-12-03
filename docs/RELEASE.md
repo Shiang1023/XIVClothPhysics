@@ -13,4 +13,4 @@
 ```powershell
 ./scripts/New-RepoEntry.ps1 -ReleaseTag 'v0.2.2.0' -PackagePath './dist/XIVClothPhysics-0.2.2.0-api13.zip'
 ```
-腳本只寫 dist/repo.generated.json，不會自動覆蓋 main 或發布。核對已上傳 Release 的資產、下載連結及 SHA256 後才將生成檔案審核合併到根目錄 repo.json。屆時請同步更新 CI 的空陣列驗證。
+腳本只寫 dist/repo.generated.json，不會自動覆蓋 main 或發布。核對已上傳 Release 的資產、下載連結及 SHA256 後才將生成檔案審核合併到根目錄 repo.json。CI 會執行 scripts/verify-repo.py，檢查已發布版本的 API、下載網址、附件 SHA256、ZIP 結構及 manifest。更新安裝庫時也須更新 scripts/verify-repo.py 所讀取的 release-lock.json。

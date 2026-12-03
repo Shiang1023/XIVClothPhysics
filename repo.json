@@ -1,1 +1,30 @@
-[]
+[
+  {
+    "Author": "Shiang1023",
+    "Name": "XIV Cloth Physics - Preview",
+    "InternalName": "XIVClothPhysics",
+    "AssemblyVersion": "0.2.2.0",
+    "DalamudApiLevel": 13,
+    "ApplicableVersion": "any",
+    "Punchline": "Read-only cloth physics preview",
+    "Description": "繁中服 API13 開發預覽：可調重力、阻尼、慣性及碰撞參數。僅插件視窗物理預覽與角色位置讀取，尚不會改變遊戲內衣物。 /xivcloth",
+    "RepoUrl": "https://github.com/Shiang1023/XIVClothPhysics",
+    "LoadPriority": 0,
+    "Tags": [
+      "physics",
+      "preview"
+    ],
+    "Changelog": "v0.2.2.0：修正主視窗註冊警告，初步台服實機載入驗證。",
+    "TestingAssemblyVersion": "0.2.2.0",
+    "TestingDalamudApiLevel": 13,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadCount": 0,
+    "LastUpdate": 1796322987,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "DownloadLinkInstall": "https://github.com/Shiang1023/XIVClothPhysics/releases/download/v0.2.2.0/XIVClothPhysics-0.2.2.0-api13.zip",
+    "DownloadLinkUpdate": "https://github.com/Shiang1023/XIVClothPhysics/releases/download/v0.2.2.0/XIVClothPhysics-0.2.2.0-api13.zip",
+    "DownloadLinkTesting": "https://github.com/Shiang1023/XIVClothPhysics/releases/download/v0.2.2.0/XIVClothPhysics-0.2.2.0-api13.zip"
+  }
+]

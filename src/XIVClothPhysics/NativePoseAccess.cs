@@ -38,7 +38,7 @@ internal sealed unsafe partial class SkeletonProbe {
             if(name=="j_sk_f_c"+suffix){if(c>=0)return false;c=i;}
         }
         if(a<0||b<0||c<0||parents[b]!=a||parents[c]!=b)return false;
-        for(int i=0;i<n;i++)if((parents[i]==b&&i!=c)||parents[i]==c)return false;
+        for(int i=0;i<n;i++)if((parents[i]==a&&i!=b)||(parents[i]==b&&i!=c)||parents[i]==c)return false;
         target=new(player,draw,(nint)ch.Skeleton,poseAddr,(nint)pose.Skeleton,(nint)pose.ModelPose.Data,n,a,b,c,side);
         return CurrentWriteTarget(target);
     }
@@ -71,16 +71,16 @@ internal sealed unsafe partial class SkeletonProbe {
         model=p.ModelInSync;local=p.LocalInSync;return true;
     }
     static bool ModelReady(WriteTarget t)=>CurrentWriteTarget(t)&&TrySyncFlags(t,out var m,out _)&&m!=0;
-    internal static bool TryAccessX(WriteTarget t,int bone,out nint address,out float x){
+    internal static bool TryAccessAxis(WriteTarget t,int bone,int axis,out nint address,out float x){
         address=0;x=0;
-        if((bone!=t.B&&bone!=t.C)||!ModelReady(t))return false;
-        address=(nint)((hkQsTransformf*)t.Data+bone);
+        if((bone!=t.A&&bone!=t.B)||axis<0||axis>2||!ModelReady(t))return false;
+        address=(nint)((hkQsTransformf*)t.Data+bone)+axis*sizeof(float);
         return Read<float>(address,out x)&&float.IsFinite(x)&&MathF.Abs(x)<10;
     }
-    internal static bool TryWriteX(WriteTarget t,nint address,float value,out float after,out byte model,out byte local){
+    internal static bool TryWriteAxis(WriteTarget t,nint address,int axis,float value,out float after,out byte model,out byte local){
         after=0;model=local=0;
         if(!float.IsFinite(value)||MathF.Abs(value)>10||!ModelReady(t)||
-           (address!=(nint)((hkQsTransformf*)t.Data+t.B)&&address!=(nint)((hkQsTransformf*)t.Data+t.C)))return false;
+           (axis<0||axis>2||(address!=(nint)((hkQsTransformf*)t.Data+t.A)+axis*sizeof(float)&&address!=(nint)((hkQsTransformf*)t.Data+t.B)+axis*sizeof(float))))return false;
         if(!WriteProcessMemory(GetCurrentProcess(),address,&value,(nuint)sizeof(float),out var got)||got!=(nuint)sizeof(float))return false;
         if(!ModelReady(t)||!Read<float>(address,out after)||!float.IsFinite(after)||!Read<hkaPose>(t.Pose,out var pose))return false;
         model=pose.ModelInSync;local=pose.LocalInSync;return true;

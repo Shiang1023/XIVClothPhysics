@@ -19,16 +19,19 @@ internal sealed class PostPhysicsProbe : IDisposable {
         public bool HasBaseline,HasWritten;
         public float Baseline,Original,Written;
     }
-    sealed class Session(SkeletonProbe.WriteTarget target,float offset,long now) {
+    sealed class Session(SkeletonProbe.WriteTarget target,float offset,int axis,int mask,long now) {
         public readonly SkeletonProbe.WriteTarget Target=target;
         public readonly float Offset=offset;
+        public readonly int Axis=axis, Mask=mask;
         public readonly long EndWrite=now+3*Stopwatch.Frequency, End=now+4*Stopwatch.Frequency;
-        public readonly BoneState B=new(),C=new();
+        public readonly BoneState A=new(),B=new();
         public int Done,Busy;
         public long NextWrite;
     }
     Session? session;
-    int active,calls,writes,skipped,matches,misses,restored,replaced,unsynced,ready,matched,transitions,throttled;
+    int active,calls,writes,skipped,matches,misses,restored,replaced,unsynced,ready,matched,transitions,throttled,aWrites,bWrites;
+    public int AWrites=>Volatile.Read(ref aWrites);
+    public int BWrites=>Volatile.Read(ref bWrites);
     public int Matched=>Volatile.Read(ref matched);
     public int Transitions=>Volatile.Read(ref transitions);
     public int Throttled=>Volatile.Read(ref throttled);
@@ -41,8 +44,9 @@ internal sealed class PostPhysicsProbe : IDisposable {
     public string Status=>Volatile.Read(ref status);
     void SetStatus(string s)=>Volatile.Write(ref status,s);
     internal sealed record Reading(string Name,float Before,float Target,float After,byte ModelSync,byte LocalSync,int ThreadId);
-    Reading? latest;
-    public Reading? Latest=>Volatile.Read(ref latest);
+    Reading? latestA,latestB;
+    public Reading? LatestA=>Volatile.Read(ref latestA);
+    public Reading? LatestB=>Volatile.Read(ref latestB);
     public int Calls=>Volatile.Read(ref calls);
     public int Writes=>Volatile.Read(ref writes);
     public int Skipped=>Volatile.Read(ref skipped);
@@ -51,7 +55,7 @@ internal sealed class PostPhysicsProbe : IDisposable {
     public int Restored=>Volatile.Read(ref restored);
     public int Replaced=>Volatile.Read(ref replaced);
     public PostPhysicsProbe(ISigScanner scanner,IGameInteropProvider interop){this.scanner=scanner;this.interop=interop;}
-    public bool UpdateTarget(nint player,double now,int side,float offset){
+    public bool UpdateTarget(nint player,double now,int side,float offset,int axis,int mask){
         if(disposed||disableFailed||player==0){Stop();return false;}
         var s=Volatile.Read(ref session);
         if(Volatile.Read(ref active)!=0&&s!=null){
@@ -63,7 +67,7 @@ internal sealed class PostPhysicsProbe : IDisposable {
             return true;
         }
         try{
-            if(!float.IsFinite(offset)||!SkeletonProbe.TryWriteTarget(player,side,out var target)||target==null){
+            if(!float.IsFinite(offset)||axis<0||axis>2||mask<1||mask>3||!SkeletonProbe.TryWriteTarget(player,side,out var target)||target==null){
                 SetStatus("Blocked: outfit/race/pose/chain check failed");return false;
             }
             if(hook==null){
@@ -73,32 +77,34 @@ internal sealed class PostPhysicsProbe : IDisposable {
             Interlocked.Exchange(ref calls,0);Interlocked.Exchange(ref writes,0);Interlocked.Exchange(ref skipped,0);
             Interlocked.Exchange(ref matches,0);Interlocked.Exchange(ref misses,0);Interlocked.Exchange(ref restored,0);Interlocked.Exchange(ref replaced,0);
             Interlocked.Exchange(ref unsynced,0);Interlocked.Exchange(ref ready,0);Interlocked.Exchange(ref matched,0);Interlocked.Exchange(ref transitions,0);Interlocked.Exchange(ref throttled,0);Volatile.Write(ref lastGate,"Not sampled");
-            Volatile.Write(ref latest,null);
-            Volatile.Write(ref session,new Session(target,Math.Clamp(offset,.005f,.05f),Stopwatch.GetTimestamp()));
+            Volatile.Write(ref latestA,null);Volatile.Write(ref latestB,null);Interlocked.Exchange(ref aWrites,0);Interlocked.Exchange(ref bWrites,0);
+            Volatile.Write(ref session,new Session(target,Math.Clamp(offset,-.05f,.05f),axis,mask,Stopwatch.GetTimestamp()));
             Volatile.Write(ref active,1);hook.Enable();SetStatus("Running: natural model sync single-side offset");return true;
         }catch(Exception ex){SetStatus("Hook unavailable: "+ex.GetType().Name+" "+ex.Message);Stop();return false;}
     }
     bool Apply(Session s,int bone,BoneState state,string name){
         if(Volatile.Read(ref active)==0||!ReferenceEquals(s,Volatile.Read(ref session)))return false;
-        if(!SkeletonProbe.TryAccessX(s.Target,bone,out var addr,out var x))return false;
+        if(!SkeletonProbe.TryAccessAxis(s.Target,bone,s.Axis,out var addr,out var x))return false;
         if(!state.HasBaseline){state.Baseline=x;state.HasBaseline=true;}
-        float goal=state.Baseline+(s.Target.Side==0?1:-1)*s.Offset;
+        float goal=state.Baseline+s.Offset*(s.Axis==0&&s.Target.Side==1?-1:1);
         if(MathF.Abs(goal-x)>.075f)return false;
         if(!state.HasWritten||MathF.Abs(x-state.Written)>.0001f)state.Original=x;
         state.Written=goal;state.HasWritten=true;
-        if(!SkeletonProbe.TryWriteX(s.Target,addr,goal,out var after,out var model,out var local)){
+        if(!SkeletonProbe.TryWriteAxis(s.Target,addr,s.Axis,goal,out var after,out var model,out var local)){
             Interlocked.Increment(ref misses);return false;
         }
         Interlocked.Increment(ref writes);
         if(MathF.Abs(after-goal)<=.0001f)Interlocked.Increment(ref matches);else Interlocked.Increment(ref misses);
-        Volatile.Write(ref latest,new Reading(name,x,goal,after,model,local,Environment.CurrentManagedThreadId));
+        var reading=new Reading(name,x,goal,after,model,local,Environment.CurrentManagedThreadId);
+        if(bone==s.Target.A){Volatile.Write(ref latestA,reading);Interlocked.Increment(ref aWrites);}
+        else{Volatile.Write(ref latestB,reading);Interlocked.Increment(ref bWrites);}
         return MathF.Abs(after-goal)<=.0001f;
     }
     bool Recover(Session s,int bone,BoneState state){
         if(!state.HasWritten)return true;
-        if(Volatile.Read(ref active)==0||!SkeletonProbe.TryAccessX(s.Target,bone,out var addr,out var x))return false;
+        if(Volatile.Read(ref active)==0||!SkeletonProbe.TryAccessAxis(s.Target,bone,s.Axis,out var addr,out var x))return false;
         if(MathF.Abs(x-state.Written)>.0001f){Interlocked.Increment(ref replaced);state.HasWritten=false;return true;}
-        if(!SkeletonProbe.TryWriteX(s.Target,addr,state.Original,out var after,out _,out _)||
+        if(!SkeletonProbe.TryWriteAxis(s.Target,addr,s.Axis,state.Original,out var after,out _,out _)||
            MathF.Abs(after-state.Original)>.0001f)return false;
         Interlocked.Increment(ref restored);state.HasWritten=false;return true;
     }
@@ -132,11 +138,11 @@ internal sealed class PostPhysicsProbe : IDisposable {
                 bool ok=true;
                 if(now<s.EndWrite){
                     string suffix=s.Target.Side==0?"_l":"_r";
-                    ok=Apply(s,s.Target.B,s.B,"j_sk_f_b"+suffix)&&Apply(s,s.Target.C,s.C,"j_sk_f_c"+suffix);
+                    ok=((s.Mask&1)==0||Apply(s,s.Target.A,s.A,"j_sk_f_a"+suffix))&&((s.Mask&2)==0||Apply(s,s.Target.B,s.B,"j_sk_f_b"+suffix));
                     if(ok)return;
                     Interlocked.Increment(ref skipped);
                 }
-                bool rb=Recover(s,s.Target.B,s.B),rc=Recover(s,s.Target.C,s.C);
+                bool rb=Recover(s,s.Target.A,s.A),rc=Recover(s,s.Target.B,s.B);
                 SetStatus(rb&&rc?(ok?"Finished: matching values restored or replaced":"Stopped after write check; recovery attempted"):"Stopped: recovery incomplete; redraw/relog");
                 Volatile.Write(ref s.Done,1);
             }finally{Volatile.Write(ref s.Busy,0);}

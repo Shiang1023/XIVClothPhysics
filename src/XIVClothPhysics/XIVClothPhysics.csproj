@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net9.0-windows</TargetFramework><PlatformTarget>x64</PlatformTarget><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <AssemblyName>XIVClothPhysics</AssemblyName><Version>0.4.8.0</Version><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>XIVClothPhysics</AssemblyName><Version>0.4.9.0</Version><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <Target Name="CheckLocalSdk" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(DalamudLibPath)/Dalamud.dll')" Text="Use the actual Taiwan API13 Dalamud DLL directory." />
@@ -14,7 +14,7 @@
     <Reference Include="Lumina.Excel" Condition="Exists('$(DalamudLibPath)/Lumina.Excel.dll')"><HintPath>$(DalamudLibPath)/Lumina.Excel.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="FFXIVClientStructs"><HintPath>$(DalamudLibPath)/FFXIVClientStructs.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="InteropGenerator.Runtime" Condition="Exists('$(DalamudLibPath)/InteropGenerator.Runtime.dll')"><HintPath>$(DalamudLibPath)/InteropGenerator.Runtime.dll</HintPath><Private>false</Private></Reference>
-    <Compile Remove="WritebackProbe.cs;PostPhysicsProbe.cs;NativePoseAccess.cs" />
+    <Compile Remove="WritebackProbe.cs" />
     <Compile Include="../Cloth.Core/Cloth.cs" Link="Cloth.cs" />
     <Compile Include="../Cloth.Core/BodyPose.cs" Link="BodyPose.cs" />
     <None Update="XIVClothPhysics.json" CopyToOutputDirectory="PreserveNewest" />

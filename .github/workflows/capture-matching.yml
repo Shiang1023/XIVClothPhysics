@@ -1,0 +1,19 @@
+name: Offline capture matching tests
+on:
+  push:
+    paths:
+      - 'research/CaptureReplay/**'
+      - '.github/workflows/capture-matching.yml'
+  pull_request:
+    paths:
+      - 'research/CaptureReplay/**'
+      - '.github/workflows/capture-matching.yml'
+permissions:
+  contents: read
+jobs:
+  matcher:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m py_compile research/CaptureReplay/replay_capture.py
+      - run: python -m unittest discover -s research/CaptureReplay -p 'test_*.py' -v

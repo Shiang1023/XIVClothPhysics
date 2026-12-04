@@ -2,14 +2,32 @@ using Dalamud.Bindings.ImGui;
 using Lumina.Data.Files;
 namespace XIVClothPhysics;
 public sealed partial class Plugin {
+    sealed record CaptureCandidate(int lod,int mesh,int submesh,int material,uint start,uint count,string index_sha256,int stream,int stride,int position_offset,int position_type,string material_name);
+    CaptureCandidate[] captureCandidates=[];
+    string captureExportStatus="";
+    void ExportCaptureManifest(){
+        captureExportStatus="";
+        try{
+            if(loadedPath.Length==0||captureCandidates.Length==0)throw new InvalidOperationException("Load an MDL first");
+            var folder=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"XIVClothPhysics","Research");
+            System.IO.Directory.CreateDirectory(folder);
+            // No raw model data, native addresses or full local mod file paths.
+            var snapshot=resourceSample;
+            var materials=snapshot!=null&&snapshot.Name==loadedPath?snapshot.MaterialSamples.Select(m=>new {index=m.Index,shader=m.Shader.Split('/','\\').Last()}).ToArray():null;
+            var output=new {schema=1,source="vanilla_mdl",model=loadedPath,candidates=captureCandidates,render_shaders=materials};
+            string path=System.IO.Path.Combine(folder,"b5-"+loadedPath.Split('/').Last().Replace(".mdl",".json"));
+            System.IO.File.WriteAllText(path,System.Text.Json.JsonSerializer.Serialize(output,new System.Text.Json.JsonSerializerOptions{WriteIndented=true}));
+            captureExportStatus="Exported: "+path;
+        }catch(Exception e){captureExportStatus="Export failed: "+e.Message;}
+    }
     DrawCandidate[] drawCandidates=[];
     string[] drawLayouts=[];
     string drawStatus="No file-side draw candidates",drawCount="",drawStart="";
     bool showDrawResearch=true;
     void BuildDrawResearch(MdlFile file){
-        drawCandidates=[];drawLayouts=[];drawStatus="Not available";
+        drawCandidates=[];captureCandidates=[];drawLayouts=[];captureExportStatus="";drawStatus="Not available";
         try{
-            var c=new List<DrawCandidate>();var lines=new List<string>();
+            var c=new List<DrawCandidate>();var lines=new List<string>();var export=new List<CaptureCandidate>();
             for(int l=0;l<Math.Min(3,Math.Min((int)file.FileHeader.LodCount,file.Lods.Length));l++){
                 var lod=file.Lods[l];int first=lod.MeshIndex,count=lod.MeshCount;
                 if(count==0)continue;
@@ -22,23 +40,33 @@ public sealed partial class Plugin {
                     var indexBytes=ib.Slice(checked((int)(2L*m.StartIndex)),checked((int)(2L*m.IndexCount)));
                     var decl=file.VertexDeclarations[i].VertexElements.Where(e=>e.Usage==0&&e.UsageIndex==0).ToArray();
                     string pos="unknown";
+                    int stream=-1,stride=-1,offset=-1,type=-1;
+                    string material=m.MaterialIndex<file.MaterialNameOffsets.Length?MeshClassification.ReadString(file.Strings,file.MaterialNameOffsets[m.MaterialIndex]):"";
+                    void AddExport(ReadOnlySpan<byte> buffer,int sub,uint start,uint n){
+                        var raw=buffer.Slice(checked((int)(2L*start)),checked((int)(2L*n)));
+                        export.Add(new(l,i,sub,m.MaterialIndex,start,n,DrawCorrelation.IndexFingerprint(raw),stream,stride,offset,type,material));
+                    }
                     if(decl.Length==1){var e=decl[0];if(e.Stream<m.VertexStreamCount&&e.Stream<m.VertexBufferStride.Length&&e.Stream<m.VertexBufferOffset.Length)
-                        pos=$"stream {e.Stream}, stride {m.VertexBufferStride[e.Stream]}, offset {e.Offset}, type {e.Type}, stream file offset {m.VertexBufferOffset[e.Stream]}";}
+                        {stream=e.Stream;stride=m.VertexBufferStride[e.Stream];offset=e.Offset;type=e.Type;pos=$"stream {e.Stream}, stride {stride}, offset {offset}, type {type}, stream file offset {m.VertexBufferOffset[e.Stream]}";}}
                     c.Add(new(l,i,-1,m.MaterialIndex,m.StartIndex,m.IndexCount,m.StartIndex));
+                    AddExport(ib,-1,m.StartIndex,m.IndexCount);
                     lines.Add($"LOD{l} Mesh {i} mat {m.MaterialIndex}: {m.VertexCount} v, {m.IndexCount} indices, start {m.StartIndex}; position {pos}; index SHA256 {DrawCorrelation.IndexFingerprint(indexBytes)}");
                     if(m.SubMeshCount>128||m.SubMeshIndex+m.SubMeshCount>file.Submeshes.Length)throw new ArgumentException("Invalid submesh range");
                     for(int s=0;s<m.SubMeshCount;s++){
                         int idx=m.SubMeshIndex+s;var sub=file.Submeshes[idx];
                         if(!DrawCorrelation.ValidRange(m.StartIndex,m.IndexCount,sub.IndexOffset,sub.IndexCount)){lines.Add($"LOD{l} Mesh {i} Sub {idx}: range not comparable");continue;}
                         c.Add(new(l,i,idx,m.MaterialIndex,sub.IndexOffset,sub.IndexCount,m.StartIndex));
+                        AddExport(ib,idx,sub.IndexOffset,sub.IndexCount);
                     }
                 }
             }
-            drawCandidates=c.ToArray();drawLayouts=lines.ToArray();drawStatus=$"{c.Count} file-side candidates (whole mesh + submesh); no GPU binding captured";
+            captureCandidates=export.ToArray();drawCandidates=c.ToArray();drawLayouts=lines.ToArray();drawStatus=$"{c.Count} file-side candidates (whole mesh + submesh); no GPU binding captured";
         }catch(Exception e){drawStatus="Draw metadata unavailable: "+e.GetType().Name+": "+e.Message;}
     }
     void DrawBufferResearch(){
         ImGui.Separator();
+        if(ImGui.Button(T("匯出 B5 擷取比對清單","Export B5 capture manifest")))ExportCaptureManifest();
+        ImGui.TextWrapped(captureExportStatus);
         ImGui.Checkbox(T("B3 繪製特徵研究","B3 draw correlation"),ref showDrawResearch);
         if(!showDrawResearch)return;
         ImGui.TextWrapped(drawStatus);

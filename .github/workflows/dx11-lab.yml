@@ -1,0 +1,28 @@
+name: Isolated DX11 lab
+on:
+  push:
+    paths:
+      - 'research/Dx11Lab/**'
+      - '.github/workflows/dx11-lab.yml'
+  pull_request:
+    paths:
+      - 'research/Dx11Lab/**'
+      - '.github/workflows/dx11-lab.yml'
+permissions:
+  contents: read
+jobs:
+  warp:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S research/Dx11Lab -B build/dx11-lab -A x64
+      - run: cmake --build build/dx11-lab --config Release
+      - run: ctest --test-dir build/dx11-lab -C Release --output-on-failure -V
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dx11-lab-output
+          path: |
+            build/dx11-lab/Release/dx11-lab.exe
+            build/dx11-lab/capture/*.ppm
+          if-no-files-found: warn

@@ -55,3 +55,9 @@ void Reject(Action a){try{a();}catch(ArgumentException){return;}throw new Except
 Reject(()=>MeshGeometry.DecodePositions(raw,0,8,4,2,2));Reject(()=>MeshGeometry.DecodePositions(raw,60,20,4,2,2));Reject(()=>MeshGeometry.DecodeIndices(new byte[]{0,0,1,0,3,0},0,3,3));
 if(MeshGeometry.Deform(new(0,1,0),0,1,.2f,2,0)!=new Vector3(0,1,0)||Vector3.Distance(MeshGeometry.Deform(Vector3.Zero,0,1,.2f,2,0),new(0,.2f,0))>1e-6f)throw new Exception("anchor/lift");
 Console.WriteLine("PASS mesh positions (stride, offset, half), indices, bounds, deformation");
+
+var request="chara/equipment/e6119/model/c1401e6119_dwn.mdl";
+var alternatives=EquipmentMeshCandidates.Enumerate(request);
+if(alternatives[0]!=request||alternatives[1]!="chara/equipment/e6119/model/c0201e6119_dwn.mdl"||alternatives.Distinct().Count()!=alternatives.Length||alternatives.Length!=18)throw new Exception("equipment candidates");
+Reject(()=>EquipmentMeshCandidates.Enumerate("chara/equipment/e6119/model/c1401e1234_dwn.mdl"));
+Console.WriteLine("PASS equipment candidate enumeration and matching IDs");

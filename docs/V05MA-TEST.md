@@ -7,3 +7,6 @@ Independent branch from v0.4G. No hook, native writeback, render buffer modifica
 4. All meshes / single mesh, wave and lift, rest overlay, clear. Game character itself must remain unchanged. Existing bone preview still optional read-only.
 5. Next milestone: confirm geometry decoding on actual client, then design bounded render-facing proof; do not assume static file data is runtime vertex buffer.
 CI covers pure managed core, not Taiwan plugin compilation or live game. Public repo.json remains unchanged.
+
+## V0.5M-A2 (0.5.1.0)
+User runtime confirmed A loads and reads e6119 / c1401 legs, but exact MDL lookup returned null. Candidate scan checks existence of same equipment/slot across playable race codes when the requested path is absent. Exact path remains preferred. Existing alternatives must be explicitly selected; neither ordering nor existence proves EQDP resolution. Requested and loaded path shown separately. No native resource or game writes. Local A2 build/runtime pending.

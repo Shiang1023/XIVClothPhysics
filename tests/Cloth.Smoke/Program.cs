@@ -74,3 +74,20 @@ if(!MeshResourceEvidence.IsVanillaEquipmentPath("chara/equipment/e6119/model/c02
     MeshResourceEvidence.IsVanillaEquipmentPath("chara/equipment/e6119/model/c0201e1234_dwn.mdl")||
     MeshResourceEvidence.IsVanillaEquipmentPath("C:/test.mdl"))throw new Exception("resource path validation");
 Console.WriteLine("PASS metadata prefix and resource name validation");
+
+if(MeshClassification.Suggest("/mt_c0201b0001_a.mtrl")!=MeshRole.Body||
+   MeshClassification.Suggest("mt_c1401b0001_bibo.mtrl")!=MeshRole.Body||
+   MeshClassification.Suggest("mt_c0201e6119_dwn_a.mtrl")!=MeshRole.EquipmentCandidate||
+   MeshClassification.Suggest("mt_e6208_top_b.mtrl")!=MeshRole.EquipmentCandidate||
+   MeshClassification.Suggest("custom.mtrl")!=MeshRole.Unknown)throw new Exception("material classification");
+if(MeshClassification.ReadString(new byte[]{65,0,66,0},2)!="B"||MeshClassification.ReadString(new byte[]{65},0)!="")throw new Exception("material string bounds");
+var restPoint=new Vector3(.1f,.1f,.1f);
+foreach(var role in Enum.GetValues<MeshRole>()){
+    var actual=MeshClassification.Preview(restPoint,role,true,0,1,.2f,.2f,2,0);
+    if(role!=MeshRole.Cloth&&actual!=restPoint)throw new Exception("protected role moved");
+}
+if(MeshClassification.Preview(restPoint,MeshRole.Cloth,false,0,1,.2f,.2f,2,0)!=restPoint||
+   MeshClassification.Preview(new(0,.9f,0),MeshRole.Cloth,true,0,1,.2f,.2f,2,0)!=new Vector3(0,.9f,0)||
+   MathF.Abs(MeshClassification.Preview(Vector3.Zero,MeshRole.Cloth,true,0,1,.2f,.2f,2,0).Y-.2f)>1e-6f||
+   MeshClassification.Weight(1,1,1,.2f)!=0)throw new Exception("anchor or disabled mesh");
+Console.WriteLine("PASS mesh classification, protected roles, explicit enable and per-mesh anchor mask");

@@ -4,7 +4,41 @@ using Dalamud.Bindings.ImGui;
 using Lumina.Data.Files;
 namespace XIVClothPhysics;
 public sealed partial class Plugin {
-    sealed record PreviewMesh(int Id,Vector3[] Points,int[] Indices);
+    sealed class PreviewMesh(int id,Vector3[] points,int[] indices,string material,string[] details) {
+        public int Id=id;
+        public Vector3[] Points=points;
+        public int[] Indices=indices;
+        public string Material=material;
+        public string[] Details=details;
+        public MeshRole Suggested=MeshClassification.Suggest(material);
+        public MeshRole Role=MeshClassification.Suggest(material);
+        public bool Enabled=false;
+        public float FixedFraction=.2f;
+        public float Low=points.Min(p=>p.Y), High=points.Max(p=>p.Y);
+        public int Movable=>Role==MeshRole.Cloth&&Enabled?Points.Count(p=>MeshClassification.Weight(p.Y,Low,High,FixedFraction)>0):0;
+    }
+    bool meshMask=true,meshDetails;
+    static string DescribeRole(MeshRole role)=>role switch{
+        MeshRole.Body=>"Body / 皮膚",MeshRole.EquipmentCandidate=>"Equipment / 裝備候選",
+        MeshRole.Cloth=>"Cloth / 布料",MeshRole.Rigid=>"Rigid / 硬質",_=>"Unknown / 未知"};
+    static string[] MeshDetails(MdlFile file,int meshId){
+        var m=file.Meshes[meshId];var details=new List<string>();
+        if(m.BoneTableIndex<file.BoneTables.Length){
+            var b=file.BoneTables[m.BoneTableIndex];
+            var names=b.BoneIndex.Take(Math.Min((int)b.BoneCount,b.BoneIndex.Length))
+                .Select(i=>i<file.BoneNameOffsets.Length?MeshClassification.ReadString(file.Strings,file.BoneNameOffsets[i]):"?");
+            details.Add("Bone palette (not per-vertex weights): "+string.Join(", ",names));
+        }else details.Add("Bone palette: unavailable");
+        details.Add($"Submeshes: {m.SubMeshCount}");
+        for(int i=0;i<m.SubMeshCount&&i<128;i++){
+            int idx=m.SubMeshIndex+i;if(idx>=file.Submeshes.Length){details.Add("Invalid submesh range");break;}
+            var sub=file.Submeshes[idx];var names=new List<string>();
+            for(int bit=0;bit<Math.Min(32,file.AttributeNameOffsets.Length);bit++)
+                if((sub.AttributeIndexMask&(1u<<bit))!=0)names.Add(MeshClassification.ReadString(file.Strings,file.AttributeNameOffsets[bit]));
+            details.Add($"Sub {idx}: index offset {sub.IndexOffset}, count {sub.IndexCount}, mask 0x{sub.AttributeIndexMask:X8} {string.Join(", ",names)}");
+        }
+        return details.ToArray();
+    }
     PreviewMesh[] meshParts=[];
     string mdlPath="",meshStatus="尚未載入 / Not loaded";
     string[] meshCandidates=[];
@@ -48,17 +82,43 @@ public sealed partial class Plugin {
                 if(vertices>MeshGeometry.MaxVertices||indices>MeshGeometry.MaxIndices)throw new ArgumentException("Preview size limit exceeded");
                 var points=MeshGeometry.DecodePositions(vb,m.VertexBufferOffset[stream],m.VertexBufferStride[stream],e.Offset,m.VertexCount,e.Type);
                 var faces=MeshGeometry.DecodeIndices(ib,2L*m.StartIndex,checked((int)m.IndexCount),points.Length);
-                list.Add(new(i,points,faces));
+                string material=m.MaterialIndex<file.MaterialNameOffsets.Length?MeshClassification.ReadString(file.Strings,file.MaterialNameOffsets[m.MaterialIndex]):"";
+                list.Add(new(i,points,faces,material,MeshDetails(file,i)));
             }
             meshParts=list.ToArray();loadedPath=path;loadedAlternative=explicitChoice&&path!=searchedPath;meshStatus=$"LOD0 main meshes: {list.Count} | vertices: {vertices} | triangles: {indices/3}";
         }catch(Exception ex){meshStatus=ex.GetType().Name+": "+ex.Message;}
     }
+    void DrawMeshClassification(){
+        ImGui.Separator();
+        ImGui.TextWrapped(T("材質名稱只是分類線索；所有 Mesh 預設停用變形。確認布料後選 Cloth 並啟用。身體、硬質、未知與候選皆不變形。","Material names are hints only. All meshes start disabled. Confirm cloth, select Cloth and enable. Other roles stay rigid."));
+        ImGui.Checkbox(T("顯示 Submesh / 骨骼表","Show submesh / bone palette"),ref meshDetails);
+        ImGui.SameLine();ImGui.Checkbox(T("顯示固定點","Show anchors"),ref meshMask);
+        if(ImGui.Button(T("重設所有分類","Reset all classifications")))foreach(var p in meshParts){p.Role=p.Suggested;p.Enabled=false;p.FixedFraction=.2f;}
+        foreach(var p in meshParts){
+            ImGui.PushID(p.Id);
+            ImGui.TextUnformatted($"Mesh {p.Id} | {DescribeRole(p.Role)}");
+            ImGui.TextWrapped("Material: "+(p.Material.Length==0?"(unknown)":p.Material));
+            ImGui.TextUnformatted("Suggested: "+DescribeRole(p.Suggested));
+            foreach(var r in Enum.GetValues<MeshRole>()){
+                if(r!=MeshRole.Unknown)ImGui.SameLine();
+                if(ImGui.RadioButton(r.ToString(),p.Role==r)&&p.Role!=r){p.Role=r;p.Enabled=false;}
+            }
+            if(p.Role==MeshRole.Cloth){
+                ImGui.Checkbox(T("確認並允許預覽變形","Confirm and enable preview deformation"),ref p.Enabled);
+                ImGui.SliderFloat(T("上方固定比例","Top fixed fraction"),ref p.FixedFraction,0,.95f);
+            }
+            ImGui.TextUnformatted($"Movable: {p.Movable} | Protected: {p.Points.Length-p.Movable}");
+            if(meshDetails)foreach(var detail in p.Details)ImGui.TextWrapped(detail);
+            ImGui.Separator();ImGui.PopID();
+        }
+        ImGui.TextUnformatted($"Total movable: {meshParts.Sum(p=>p.Movable)} / {meshParts.Sum(p=>p.Points.Length)}");
+    }
     void DrawMeshPreview(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.5M-B 原版 Mesh 實驗","V0.5M-B vanilla mesh experiment"));
+        ImGui.TextUnformatted(T("V0.5M-B2 原版 Mesh 分類","V0.5M-B2 vanilla mesh classification"));
         ImGui.TextWrapped(T("唯讀原版 MDL，非目前遊戲渲染網格；未套用動畫、幻化替換 MOD 或材質可見性。","Vanilla MDL only, not live render mesh; no animation, mod replacement or material visibility."));
         string[] slots=["Head","Top","Hands","Legs","Feet"];
-        for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i)&&meshSlot!=i){meshSlot=i;resourceSample=null;resourceStatus="Slot changed; sample again";prefixStatus="Not compared";}}
+        for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i)&&meshSlot!=i){meshSlot=i;meshParts=[];meshSelection=-1;meshCandidates=[];searchedPath="";loadedPath="";mdlPath="";resourceSample=null;resourceStatus="Slot changed; sample again";prefixStatus="Not compared";}}
         DrawMeshResource();
         if(ImGui.Button(T("讀取目前裝備路徑","Read equipment path"))){
             meshParts=[];meshSelection=-1;mdlPath="";meshCandidates=[];searchedPath="";loadedPath="";
@@ -81,6 +141,7 @@ public sealed partial class Plugin {
         if(meshParts.Length==0)return;
         if(ImGui.RadioButton(T("全部 Mesh","All meshes"),meshSelection==-1))meshSelection=-1;
         foreach(var part in meshParts){if(ImGui.RadioButton($"Mesh {part.Id}: {part.Points.Length} v / {part.Indices.Length/3} tri",meshSelection==part.Id))meshSelection=part.Id;}
+        DrawMeshClassification();
         string[] modes=[T("原形","Rest"),T("波浪","Wave"),T("上提","Lift"),T("膨脹","Expand")];
         for(int i=0;i<modes.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(modes[i]+"##meshMode",meshMode==i))meshMode=i;}
         ImGui.SliderFloat(T("預覽幅度 (m)","Preview amplitude (m)"),ref meshAmplitude,0,.3f);
@@ -99,10 +160,11 @@ public sealed partial class Plugin {
         int total=parts.Sum(p=>p.Indices.Length/3);int step=Math.Max(1,(total+3999)/4000);
         foreach(var part in parts){
             var original=part.Points.Select(Project).ToArray();
-            var changed=part.Points.Select(p=>Project(MeshGeometry.Deform(p,lo.Y,hi.Y,meshAmplitude,meshMode,phase))).ToArray();
-            uint color=meshColors[part.Id%meshColors.Length];
+            var changed=part.Points.Select(p=>Project(MeshClassification.Preview(p,part.Role,part.Enabled,part.Low,part.High,part.FixedFraction,meshAmplitude,meshMode,phase))).ToArray();
+            uint color=part.Role switch{MeshRole.Body=>0xFFF0A860,MeshRole.Rigid=>0xFF54C9F0,MeshRole.Cloth=>0xFF69D5A4,MeshRole.EquipmentCandidate=>0xFFBFA2F5,_=>0xFF999999};
             void Triangle(Vector2[] a,int i,uint col){var x=a[part.Indices[i]];var y=a[part.Indices[i+1]];var z=a[part.Indices[i+2]];dl.AddLine(x,y,col,1);dl.AddLine(y,z,col,1);dl.AddLine(z,x,col,1);}
-            for(int i=0;i<part.Indices.Length;i+=3*step){if(meshGhost&&meshMode!=0)Triangle(original,i,0x665F6069);Triangle(changed,i,color);}
+            for(int i=0;i<part.Indices.Length;i+=3*step){if(meshGhost&&meshMode!=0&&part.Role==MeshRole.Cloth&&part.Enabled)Triangle(original,i,0x665F6069);Triangle(changed,i,color);}
+            if(meshMask&&part.Role==MeshRole.Cloth&&part.Enabled){int stride=Math.Max(1,(part.Points.Length+1499)/1500);for(int i=0;i<part.Points.Length;i+=stride)if(MeshClassification.Weight(part.Points[i].Y,part.Low,part.High,part.FixedFraction)==0)dl.AddCircleFilled(original[i],2,0xFF54C9F0);}
         }
         ImGui.Dummy(size);
         ImGui.TextUnformatted($"Preview triangle stride: {step} | {(step==1?"full":"sampled")} wireframe");

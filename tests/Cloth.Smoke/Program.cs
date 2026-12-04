@@ -61,3 +61,16 @@ var alternatives=EquipmentMeshCandidates.Enumerate(request);
 if(alternatives[0]!=request||alternatives[1]!="chara/equipment/e6119/model/c0201e6119_dwn.mdl"||alternatives.Distinct().Count()!=alternatives.Length||alternatives.Length!=18)throw new Exception("equipment candidates");
 Reject(()=>EquipmentMeshCandidates.Enumerate("chara/equipment/e6119/model/c1401e1234_dwn.mdl"));
 Console.WriteLine("PASS equipment candidate enumeration and matching IDs");
+
+var fakeMdl=new byte[68+136+512];
+fakeMdl[204]=1;fakeMdl[208]=20;fakeMdl[212]=65;
+var metadata=MeshResourceEvidence.FilePrefix(fakeMdl,1);
+if(metadata.Length!=256||metadata[8]!=65||MeshResourceEvidence.MatchingBytes(metadata,metadata)!=256)throw new Exception("metadata prefix");
+var changed=(byte[])metadata.Clone();changed[8]=66;
+if(MeshResourceEvidence.MatchingBytes(metadata,changed)!=255)throw new Exception("metadata diff");
+Reject(()=>MeshResourceEvidence.FilePrefix(new byte[128],1));
+Reject(()=>MeshResourceEvidence.DecodeName(new byte[]{65,0,66}));
+if(!MeshResourceEvidence.IsVanillaEquipmentPath("chara/equipment/e6119/model/c0201e6119_dwn.mdl")||
+    MeshResourceEvidence.IsVanillaEquipmentPath("chara/equipment/e6119/model/c0201e1234_dwn.mdl")||
+    MeshResourceEvidence.IsVanillaEquipmentPath("C:/test.mdl"))throw new Exception("resource path validation");
+Console.WriteLine("PASS metadata prefix and resource name validation");

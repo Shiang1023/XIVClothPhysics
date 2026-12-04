@@ -55,10 +55,11 @@ public sealed partial class Plugin {
     }
     void DrawMeshPreview(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.5M-A2 原版 Mesh 實驗","V0.5M-A2 vanilla mesh experiment"));
+        ImGui.TextUnformatted(T("V0.5M-B 原版 Mesh 實驗","V0.5M-B vanilla mesh experiment"));
         ImGui.TextWrapped(T("唯讀原版 MDL，非目前遊戲渲染網格；未套用動畫、幻化替換 MOD 或材質可見性。","Vanilla MDL only, not live render mesh; no animation, mod replacement or material visibility."));
         string[] slots=["Head","Top","Hands","Legs","Feet"];
-        for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i))meshSlot=i;}
+        for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i)&&meshSlot!=i){meshSlot=i;resourceSample=null;resourceStatus="Slot changed; sample again";prefixStatus="Not compared";}}
+        DrawMeshResource();
         if(ImGui.Button(T("讀取目前裝備路徑","Read equipment path"))){
             meshParts=[];meshSelection=-1;mdlPath="";meshCandidates=[];searchedPath="";loadedPath="";
             if(client.IsLoggedIn&&objects.LocalPlayer is {} player){var path=SkeletonProbe.VanillaEquipmentPath(player.Address,meshSlot,out meshStatus);if(path!=null)mdlPath=path;}

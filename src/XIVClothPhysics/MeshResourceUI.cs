@@ -33,6 +33,8 @@ public sealed partial class Plugin {
         ImGui.TextWrapped($"FileSize fields: {s.FileSize} / {s.FileSize2} / {s.FileSize3} | Bones: {s.Bones} | Materials: {s.Materials}");
         ImGui.TextUnformatted($"Attribute mask: 0x{s.AttributeMask:X8} | Shape mask: 0x{s.ShapeMask:X8}");
         ImGui.TextWrapped(prefixStatus);
+        foreach(var mat in s.MaterialSamples)ImGui.TextWrapped($"Render material slot {mat.Index}: {mat.Name} | Shader: {mat.Shader}");
+        if(s.MaterialSamples.Length==0)ImGui.TextUnformatted("Render material snapshot unavailable");
         if(loadedPath.Length>0)ImGui.TextWrapped($"Preview path comparison: {(loadedPath==s.Name?"same name":"different name")}");
         if(MeshResourceEvidence.IsVanillaEquipmentPath(s.Name)&&ImGui.Button(T("預覽此資源的原版檔案","Preview named vanilla file"))){
             mdlPath=s.Name;LoadMesh();

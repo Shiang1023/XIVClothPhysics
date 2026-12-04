@@ -91,3 +91,11 @@ if(MeshClassification.Preview(restPoint,MeshRole.Cloth,false,0,1,.2f,.2f,2,0)!=r
    MathF.Abs(MeshClassification.Preview(Vector3.Zero,MeshRole.Cloth,true,0,1,.2f,.2f,2,0).Y-.2f)>1e-6f||
    MeshClassification.Weight(1,1,1,.2f)!=0)throw new Exception("anchor or disabled mesh");
 Console.WriteLine("PASS mesh classification, protected roles, explicit enable and per-mesh anchor mask");
+
+var draws=new[]{new DrawCandidate(0,0,-1,0,0,1842,0),new DrawCandidate(0,1,-1,1,1842,1080,1842),new DrawCandidate(1,2,-1,0,0,1080,0)};
+if(DrawCorrelation.Match(draws,1080,null).Length!=2||DrawCorrelation.Match(draws,1080,1842).Single().Mesh!=1||
+   DrawCorrelation.Match(draws,1080,0,0).Single().Mesh!=1||DrawCorrelation.Match(draws,1,null).Length!=0||
+   !DrawCorrelation.ValidRange(10,12,13,6)||DrawCorrelation.ValidRange(10,12,9,6)||DrawCorrelation.ValidRange(uint.MaxValue,3,0,3))
+    throw new Exception("draw correlation");
+if(DrawCorrelation.IndexFingerprint(new byte[]{0,1})==DrawCorrelation.IndexFingerprint(new byte[]{1,0}))throw new Exception("index fingerprint");
+Console.WriteLine("PASS draw range validation, ambiguous/relative/absolute candidates and file index fingerprint");

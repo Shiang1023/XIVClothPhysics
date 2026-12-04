@@ -85,6 +85,7 @@ public sealed partial class Plugin {
                 string material=m.MaterialIndex<file.MaterialNameOffsets.Length?MeshClassification.ReadString(file.Strings,file.MaterialNameOffsets[m.MaterialIndex]):"";
                 list.Add(new(i,points,faces,material,MeshDetails(file,i)));
             }
+            BuildDrawResearch(file);
             meshParts=list.ToArray();loadedPath=path;loadedAlternative=explicitChoice&&path!=searchedPath;meshStatus=$"LOD0 main meshes: {list.Count} | vertices: {vertices} | triangles: {indices/3}";
         }catch(Exception ex){meshStatus=ex.GetType().Name+": "+ex.Message;}
     }
@@ -115,7 +116,7 @@ public sealed partial class Plugin {
     }
     void DrawMeshPreview(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.5M-B2 原版 Mesh 分類","V0.5M-B2 vanilla mesh classification"));
+        ImGui.TextUnformatted(T("V0.5M-B3 原版 Mesh 分類與繪製特徵","V0.5M-B3 mesh classification and draw evidence"));
         ImGui.TextWrapped(T("唯讀原版 MDL，非目前遊戲渲染網格；未套用動畫、幻化替換 MOD 或材質可見性。","Vanilla MDL only, not live render mesh; no animation, mod replacement or material visibility."));
         string[] slots=["Head","Top","Hands","Legs","Feet"];
         for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i)&&meshSlot!=i){meshSlot=i;meshParts=[];meshSelection=-1;meshCandidates=[];searchedPath="";loadedPath="";mdlPath="";resourceSample=null;resourceStatus="Slot changed; sample again";prefixStatus="Not compared";}}
@@ -141,6 +142,7 @@ public sealed partial class Plugin {
         if(meshParts.Length==0)return;
         if(ImGui.RadioButton(T("全部 Mesh","All meshes"),meshSelection==-1))meshSelection=-1;
         foreach(var part in meshParts){if(ImGui.RadioButton($"Mesh {part.Id}: {part.Points.Length} v / {part.Indices.Length/3} tri",meshSelection==part.Id))meshSelection=part.Id;}
+        DrawBufferResearch();
         DrawMeshClassification();
         string[] modes=[T("原形","Rest"),T("波浪","Wave"),T("上提","Lift"),T("膨脹","Expand")];
         for(int i=0;i<modes.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(modes[i]+"##meshMode",meshMode==i))meshMode=i;}

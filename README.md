@@ -1,6 +1,6 @@
 # XIVClothPhysics
 
-**Mesh development branch: V0.5M-B2 (0.5.3.0)** — [mesh classification test](docs/V05MB2-TEST.md). Public release information below remains unchanged.
+**Mesh development branch: V0.5M-B3 (0.5.4.0)** — [render buffer research test](docs/V05MB3-TEST.md). Public release information below remains unchanged.
 
 FFXIV 繁中服 Dalamud API13 衣物物理研究專案。
 

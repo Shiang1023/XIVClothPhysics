@@ -18,6 +18,12 @@ jobs:
       - run: cmake -S research/Dx11Lab -B build/dx11-lab -A x64
       - run: cmake --build build/dx11-lab --config Release
       - run: ctest --test-dir build/dx11-lab -C Release --output-on-failure -V
+      - name: Bundle standalone capture helpers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/dx11-lab/replay | Out-Null
+          Copy-Item research/CaptureReplay/*.py build/dx11-lab/replay/
+          python research/CaptureReplay/generate_lab_manifest.py build/dx11-lab/replay/lab-manifest.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -25,4 +31,5 @@ jobs:
           path: |
             build/dx11-lab/Release/dx11-lab.exe
             build/dx11-lab/capture/*.ppm
+            build/dx11-lab/replay/
           if-no-files-found: warn

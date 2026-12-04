@@ -1,6 +1,6 @@
 # XIVClothPhysics
 
-**Mesh development branch: V0.5M-B5 (0.5.5.0)** — [offline capture correlation](docs/V05MB5-TEST.md). Public release information below remains unchanged.
+**Mesh development branch: V0.5M-B5.1 (plugin 0.5.5.0)** — [standalone capture calibration](docs/V05MB51-TEST.md). Public release information below remains unchanged.
 
 FFXIV 繁中服 Dalamud API13 衣物物理研究專案。
 

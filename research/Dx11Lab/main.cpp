@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <d3d11.h>
+#include <dxgi.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <DirectXPackedVector.h>
@@ -12,6 +13,7 @@
 #include <stdexcept>
 #include <filesystem>
 #include <string>
+#include <utility>
 using Microsoft::WRL::ComPtr;
 using DirectX::PackedVector::XMConvertFloatToHalf;
 using DirectX::PackedVector::XMConvertHalfToFloat;
@@ -56,7 +58,7 @@ float4 PS(O o):SV_TARGET{return o.color;})";
         ComPtr<ID3D11Buffer> temp;check(device->CreateBuffer(&d,nullptr,&temp),"staging VB/IB");ctx->CopyResource(temp.Get(),p);
         Bytes b(d.ByteWidth);D3D11_MAPPED_SUBRESOURCE m{};check(ctx->Map(temp.Get(),0,D3D11_MAP_READ,0,&m),"read buffer");std::memcpy(b.data(),m.pData,b.size());ctx->Unmap(temp.Get(),0);return b;
     }
-    Bytes draw(ID3D11Buffer* vb,ID3D11Buffer* ib,bool half){
+    Bytes draw(ID3D11Buffer* vb,ID3D11Buffer* ib,bool half,bool readPixels=true){
         UINT stride=half?16:20,offset=0;
         D3D11_INPUT_ELEMENT_DESC elements[]={{"POSITION",0,half?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},{"COLOR",0,DXGI_FORMAT_R8G8B8A8_UNORM,0,half?8u:12u,D3D11_INPUT_PER_VERTEX_DATA,0}};
         ComPtr<ID3D11InputLayout> layout;check(device->CreateInputLayout(elements,2,vsCode->GetBufferPointer(),vsCode->GetBufferSize(),&layout),"input layout");
@@ -68,6 +70,7 @@ float4 PS(O o):SV_TARGET{return o.color;})";
         ctx->DrawIndexed(12,6,4); // two body quads, mesh-local indices + base vertex
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
         ID3D11Buffer* none=nullptr;ctx->IASetVertexBuffers(0,1,&none,&stride,&offset);ctx->IASetIndexBuffer(nullptr,DXGI_FORMAT_R16_UINT,0);
+        if(!readPixels)return {};
         ctx->CopyResource(stage.Get(),target.Get());Bytes pixels(W*H*4);D3D11_MAPPED_SUBRESOURCE m{};check(ctx->Map(stage.Get(),0,D3D11_MAP_READ,0,&m),"read frame");
         for(UINT y=0;y<H;y++)std::memcpy(pixels.data()+y*W*4,static_cast<uint8_t*>(m.pData)+y*m.RowPitch,W*4);
         ctx->Unmap(stage.Get(),0);return pixels;
@@ -77,13 +80,12 @@ void ppm(const std::filesystem::path& path,const Bytes& pixels){
     std::ofstream f(path,std::ios::binary);f<<"P6\n"<<W<<" "<<H<<"\n255\n";for(size_t i=0;i<pixels.size();i+=4)f.write(reinterpret_cast<const char*>(pixels.data()+i),3);require(bool(f),"image output");
 }
 // Two formats approximate the observed position layouts; all data is synthetic.
-void run(Lab& lab,bool half,const std::filesystem::path& dir){
+std::pair<Bytes,Bytes> geometry(bool half){
     const size_t stride=half?16:20,component=half?2:4;
     const std::array<std::array<float,2>,12> xy={{{-.22f,.70f},{.22f,.70f},{-.43f,-.08f},{.43f,-.08f},
       {-.24f,-.15f},{-.04f,-.15f},{-.24f,-.78f},{-.04f,-.78f},{.04f,-.15f},{.24f,-.15f},{.04f,-.78f},{.24f,-.78f}}};
     Bytes original(stride*xy.size(),0xA5);
     auto set=[&](Bytes& b,size_t o,float v){if(half)put(b,o,XMConvertFloatToHalf(v));else put(b,o,v);};
-    auto read=[&](const Bytes& b,size_t o){return half?XMConvertHalfToFloat(get<uint16_t>(b,o)):get<float>(b,o);};
     for(size_t i=0;i<xy.size();i++){
         const auto o=i*stride;set(original,o,xy[i][0]);set(original,o+component,xy[i][1]);set(original,o+component*2,0);
         if(half)set(original,o+6,1);
@@ -91,6 +93,13 @@ void run(Lab& lab,bool half,const std::filesystem::path& dir){
     }
     const uint16_t ii[]={0,1,2,2,1,3,0,1,2,2,1,3,4,5,6,6,5,7};
     Bytes indices(sizeof(ii));std::memcpy(indices.data(),ii,sizeof(ii));
+    return {std::move(original),std::move(indices)};
+}
+void run(Lab& lab,bool half,const std::filesystem::path& dir){
+    const size_t stride=half?16:20,component=half?2:4;
+    auto [original,indices]=geometry(half);
+    auto set=[&](Bytes& b,size_t o,float v){if(half)put(b,o,XMConvertFloatToHalf(v));else put(b,o,v);};
+    auto read=[&](const Bytes& b,size_t o){return half?XMConvertHalfToFloat(get<uint16_t>(b,o)):get<float>(b,o);};
     auto shared=lab.buffer(original,D3D11_BIND_VERTEX_BUFFER,D3D11_USAGE_IMMUTABLE);
     auto privateVb=lab.buffer(original,D3D11_BIND_VERTEX_BUFFER);
     auto ib=lab.buffer(indices,D3D11_BIND_INDEX_BUFFER,D3D11_USAGE_IMMUTABLE);
@@ -122,8 +131,51 @@ void run(Lab& lab,bool half,const std::filesystem::path& dir){
     ppm(dir/(std::string(prefix)+"-before.ppm"),baseline);ppm(dir/(std::string(prefix)+"-deformed.ppm"),deformed);ppm(dir/(std::string(prefix)+"-restored.ppm"),restored);
     std::cout<<"PASS "<<prefix<<" stride="<<stride<<" changed_pixels="<<diff<<" protected_skin_pixels="<<skin<<" protected bytes / shared buffer / indices / restore exact\n";
 }
+
+LRESULT CALLBACK windowProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==WM_CLOSE||(msg==WM_KEYDOWN&&wp==VK_ESCAPE)){DestroyWindow(hwnd);return 0;}
+    if(msg==WM_DESTROY){PostQuitMessage(0);return 0;}
+    return DefWindowProcW(hwnd,msg,wp,lp);
+}
+void captureLab(bool half,bool warp){
+    const auto inst=GetModuleHandleW(nullptr);
+    WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=inst;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"XIVClothCaptureLab";
+    require(RegisterClassW(&wc)!=0,"register window");
+    constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
+    RECT rect{0,0,LONG(W),LONG(H)};require(AdjustWindowRect(&rect,style,FALSE)!=0,"window rect");
+    auto hwnd=CreateWindowExW(0,wc.lpszClassName,half?L"DX11 Capture Lab - Half4 (F12 capture, Esc exit)":L"DX11 Capture Lab - Float3 (F12 capture, Esc exit)",style,
+        CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,nullptr,nullptr,inst,nullptr);
+    require(hwnd!=nullptr,"window");
+    Lab lab(warp);
+    ComPtr<IDXGIDevice> dxgi;check(lab.device.As(&dxgi),"DXGI device");
+    ComPtr<IDXGIAdapter> adapter;check(dxgi->GetAdapter(&adapter),"adapter");
+    ComPtr<IDXGIFactory> factory;check(adapter->GetParent(IID_PPV_ARGS(&factory)),"factory");
+    DXGI_SWAP_CHAIN_DESC sd{};sd.BufferDesc.Width=W;sd.BufferDesc.Height=H;sd.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.SampleDesc.Count=1;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.BufferCount=1;sd.OutputWindow=hwnd;sd.Windowed=TRUE;sd.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
+    ComPtr<IDXGISwapChain> swap;check(factory->CreateSwapChain(lab.device.Get(),&sd,&swap),"swapchain");
+    ComPtr<ID3D11Texture2D> back;check(swap->GetBuffer(0,IID_PPV_ARGS(&back)),"backbuffer");
+    auto [vertices,indices]=geometry(half);
+    auto vb=lab.buffer(vertices,D3D11_BIND_VERTEX_BUFFER,D3D11_USAGE_IMMUTABLE);
+    auto ib=lab.buffer(indices,D3D11_BIND_INDEX_BUFFER,D3D11_USAGE_IMMUTABLE);
+    ShowWindow(hwnd,SW_SHOW);
+    std::cout<<"Capture lab: "<<(half?"half4":"float3")<<"; two indexed draws per frame; close window or Esc to exit.\n";
+    bool running=true;while(running){
+        MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+            if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+        if(!running)break;
+        if(IsIconic(hwnd)){Sleep(50);continue;}
+        lab.draw(vb.Get(),ib.Get(),half,false);
+        lab.ctx->CopyResource(back.Get(),lab.target.Get());
+        check(swap->Present(1,0),"present");
+        Sleep(10);
+    }
+    lab.ctx->ClearState();lab.ctx->Flush();
+}
+
 int main(int argc,char** argv){
-    try{bool warp=false;std::filesystem::path out="capture";for(int i=1;i<argc;i++){std::string a=argv[i];if(a=="--warp")warp=true;else if(a=="--out"&&i+1<argc)out=argv[++i];else throw std::runtime_error("Usage: dx11-lab [--warp] [--out directory]");}
+    try{bool warp=false;std::string captureMode;std::filesystem::path out="capture";for(int i=1;i<argc;i++){std::string a=argv[i];if(a=="--warp")warp=true;else if(a=="--capture-lab"&&i+1<argc)captureMode=argv[++i];else if(a=="--out"&&i+1<argc)out=argv[++i];else throw std::runtime_error("Usage: dx11-lab [--warp] [--out directory] [--capture-lab float3|half4]");}
+        if(!captureMode.empty()){require(captureMode=="float3"||captureMode=="half4","invalid capture format");captureLab(captureMode=="half4",warp);return 0;}
         std::filesystem::create_directories(out);Lab lab(warp);run(lab,false,out);run(lab,true,out);std::cout<<"PASS all isolated DX11 tests\n";return 0;
     }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}
 }

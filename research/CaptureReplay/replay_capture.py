@@ -8,10 +8,10 @@ import traceback
 import renderdoc as rd
 
 # Edit these two paths, plus optional event IDs. Keep the script next to match.py.
-MANIFEST = pathlib.Path.home() / "Documents" / "XIVClothPhysics" / "Research" / "b5-c0201e6119_dwn.json"
-OUTPUT = MANIFEST.with_name("b5-replay-report.json")
+MANIFEST = pathlib.Path(globals().get("MANIFEST", pathlib.Path.home() / "Documents" / "XIVClothPhysics" / "Research" / "b5-c0201e6119_dwn.json"))
+OUTPUT = pathlib.Path(globals().get("OUTPUT", MANIFEST.with_name("b5-replay-report.json")))
 # If the script folder is not on sys.path, set this to your repository directory.
-SCRIPT_DIR = pathlib.Path.home() / "XIVClothPhysics" / "research" / "CaptureReplay"
+SCRIPT_DIR = pathlib.Path(globals().get("SCRIPT_DIR", pathlib.Path.home() / "XIVClothPhysics" / "research" / "CaptureReplay"))
 EVENT_IDS = []  # optional explicit draw event IDs; empty = filter by index count
 MAX_EVENTS = 200
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -55,7 +55,7 @@ def inspect(ctrl, manifest):
                 if not str(attr.name).upper().startswith("POSITION") or attr.perInstance or not 0<=slot<len(vbs):
                     continue
                 inputs.append({"name":str(attr.name),"slot":slot,"stride":int(vbs[slot].byteStride),
-                               "offset":int(attr.byteOffset),"format":str(attr.format.compType).split(".")[-1],
+                               "offset":int(attr.byteOffset),"format":"Float" if attr.format.compType==rd.CompType.Float else str(attr.format.compType),
                                "components":int(attr.format.compCount),"component_bytes":int(attr.format.compByteWidth)})
             row["position_inputs"]=inputs
             if ib.resourceId==rd.ResourceId.Null() or ib.byteStride!=2 or not 0<a.numIndices<=900000:
@@ -90,5 +90,8 @@ def main():
     rows=result["report"]["events"]
     print("B5 processed",len(rows),"events; exact index matches",sum(bool(x.get("matches")) for x in rows))
     print("Report:",OUTPUT)
+    if manifest.get("source")=="synthetic_dx11_lab":
+        from validate_lab import validate
+        print("Lab validation:",validate(result["report"]))
     print("No actor ownership or live binding inferred.")
 main()

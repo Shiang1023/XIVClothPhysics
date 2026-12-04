@@ -15,5 +15,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python -m py_compile research/CaptureReplay/replay_capture.py
+      - run: python -m compileall -q research/CaptureReplay
       - run: python -m unittest discover -s research/CaptureReplay -p 'test_*.py' -v

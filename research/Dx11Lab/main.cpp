@@ -139,7 +139,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 }
 void captureLab(bool half,bool warp){
     const auto inst=GetModuleHandleW(nullptr);
-    WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=inst;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"XIVClothCaptureLab";
+    WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=inst;wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.lpszClassName=L"XIVClothCaptureLab";
     require(RegisterClassW(&wc)!=0,"register window");
     constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
     RECT rect{0,0,LONG(W),LONG(H)};require(AdjustWindowRect(&rect,style,FALSE)!=0,"window rect");

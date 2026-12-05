@@ -19,7 +19,11 @@ public sealed partial class Plugin {
     string garmentStatus="Select a cloth mesh and initialize";
     readonly SkeletonProbe garmentBoneProbe=new();
     BodyCapsule[] garmentLocalCapsules=[];
-    double garmentNextBoneSample;
+    double garmentNextBoneSample,garmentLastValidPose=-1;
+    readonly GarmentPoseAlignment garmentAlignment=new();
+    bool garmentPoseInterrupted;
+    nint garmentPoseActor;
+    string garmentAlignmentStatus="Standing calibration pending";
     bool garmentBoneCollision,garmentShowCapsules=true;
     float garmentThigh=.075f,garmentCalf=.052f,garmentPelvis=.085f,garmentColliderOffset,garmentFriction=.15f,garmentSelfGap=.004f;
     string garmentCollisionStatus="Collision disabled",garmentLegLengths="No leg sample";
@@ -33,7 +37,12 @@ public sealed partial class Plugin {
         }
         var player=objects.LocalPlayer;double now=clock.Elapsed.TotalSeconds;
         if(!client.IsLoggedIn||player==null||garmentMotion!=2){garmentLocalCapsules=[];garmentCollisionStatus="Select live root motion and log in for bone capsules";return false;}
-        if(now>=garmentNextBoneSample){garmentNextBoneSample=now+.1;garmentBoneProbe.Sample(player.Address);}
+        if(garmentPoseActor!=player.Address){
+            garmentAlignment.Clear();garmentLocalCapsules=[];garmentLastValidPose=-1;garmentNextBoneSample=0;
+            garmentPoseActor=player.Address;garmentPoseInterrupted=true;
+        }
+        bool sampled=now>=garmentNextBoneSample;
+        if(sampled){garmentNextBoneSample=now+.1;garmentBoneProbe.Sample(player.Address);}
         try{
             if(garmentBoneProbe.Space!="Model")throw new ArgumentException(garmentBoneProbe.Status);
             Vector3 Find(string name){
@@ -46,18 +55,37 @@ public sealed partial class Plugin {
             var cl=Find("j_asi_c_l");var cr=Find("j_asi_c_r");
             var dl=Find("j_asi_d_l");var dr=Find("j_asi_d_r");
             garmentLegLengths=$"Leg lengths (m): L a-b {Vector3.Distance(al,bl):F3}, b-c {Vector3.Distance(bl,cl):F3}, c-d {Vector3.Distance(cl,dl):F3} | R a-b {Vector3.Distance(ar,br):F3}, b-c {Vector3.Distance(br,cr):F3}, c-d {Vector3.Distance(cr,dr):F3}";
-            garmentLocalCapsules=GarmentLegProxy.FromDoubleKnees(al,ar,bl,br,cl,cr,dl,dr,
+            var hip=(al+ar)*.5f;
+            var delta=garmentAlignment.Measure(hip,garmentLo,garmentHi);
+            // Shift animated joints into the calibrated garment frame. The solver's frame
+            // separately follows delta, so the world capsules retain the actual bone motion.
+            var candidate=GarmentLegProxy.FromDoubleKnees(al-delta,ar-delta,bl-delta,br-delta,cl-delta,cr-delta,dl-delta,dr-delta,
                 garmentLo,garmentHi,garmentThigh,garmentCalf,garmentPelvis,garmentColliderOffset);
-            garmentCollisionStatus="Sampled model-space leg bones (~10 Hz), approximate alignment";return true;
-        }catch(Exception ex){garmentLocalCapsules=[];garmentCollisionStatus="Bone collision paused: "+ex.Message;return false;}
+            garmentAlignment.Accept(hip,delta);
+            garmentLocalCapsules=candidate;if(sampled||garmentLastValidPose<0)garmentLastValidPose=now;
+            garmentAlignmentStatus=$"Hip/top raw distance {garmentAlignment.RawDistance:F3} m | calibrated hip delta {delta.Length():F3} m (Y {delta.Y:F3})";
+            garmentCollisionStatus="Sampled model-space leg bones (~10 Hz), pelvis-relative alignment";return true;
+        }catch(Exception ex){
+            garmentPoseInterrupted=true;
+            double age=garmentLastValidPose<0?double.PositiveInfinity:now-garmentLastValidPose;
+            if(age>.25)garmentLocalCapsules=[];
+            garmentAlignmentStatus=$"Hip/top raw distance {garmentAlignment.RawDistance:F3} m | calibration {(garmentAlignment.ReferenceHip.HasValue?"retained":"pending")}";
+            garmentCollisionStatus="Bone collision paused: "+ex.Message+(garmentLocalCapsules.Length>0?" | last valid capsules (display only)":"");
+            return false;
+        }
     }
     void ResetGarmentPreview(){
-        garmentLegLengths="No leg sample";garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentNextBoneSample=0;
+        garmentLegLengths="No leg sample";ClearGarmentPose();
         garment=null;garmentSource=null;garmentFaces=[];garmentRun=false;garmentHaveRoot=false;garmentAccum=0;garmentTime=0;garmentMs=0;
         garmentStatus="Select a cloth mesh and initialize";
     }
-    void RestartGarment(){
-        garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentNextBoneSample=0;
+    void ClearGarmentPose(bool preserveCalibration=false){
+        if(!preserveCalibration){garmentAlignment.Clear();garmentPoseActor=0;}
+        garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentNextBoneSample=0;garmentLastValidPose=-1;
+        garmentPoseInterrupted=false;garmentAlignmentStatus=preserveCalibration?"Calibration retained; waiting for pose":"Standing calibration pending";
+    }
+    void RestartGarment(bool preserveCalibration=false){
+        ClearGarmentPose(preserveCalibration);
         garmentOrigin=Vector3.Zero;garmentRotation=Quaternion.Identity;garment?.Reset(garmentOrigin,garmentRotation);
         garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentTime=0;garmentHaveRoot=false;garmentMs=0;
     }
@@ -84,13 +112,24 @@ public sealed partial class Plugin {
             var p=player.Position;var r=player.Rotation;uint z=client.TerritoryType;
             if(!float.IsFinite(p.X)||!float.IsFinite(p.Y)||!float.IsFinite(p.Z)||!float.IsFinite(r)){garmentHaveRoot=false;garmentAccum=0;return;}
             if(!garmentHaveRoot||z!=garmentZone||Vector3.Distance(p,garmentLastPlayer)>1f||Vector3.Distance(p,garmentReference)>5f){
-                RestartGarment();garmentHaveRoot=true;garmentReference=garmentLastPlayer=p;garmentReferenceYaw=r;garmentZone=z;return;
+                bool preserve=garmentHaveRoot&&z==garmentZone&&garmentPoseActor==player.Address&&Vector3.Distance(p,garmentLastPlayer)<=1f;
+                RestartGarment(preserve);garmentHaveRoot=true;garmentReference=garmentLastPlayer=p;garmentReferenceYaw=r;garmentZone=z;return;
             }
             garmentLastPlayer=p;
             target=Vector3.Transform(p-garmentReference,Quaternion.CreateFromAxisAngle(Vector3.UnitY,-garmentReferenceYaw));
             targetQ=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.IEEERemainder(r-garmentReferenceYaw,2*MathF.PI));
         }
-        if(!BuildGarmentColliders(garmentMotion==1?.30f*MathF.Sin((float)garmentTime*5):0)){garmentAccum=0;garmentStatus="Waiting for valid collision pose";return;}
+        if(!BuildGarmentColliders(garmentMotion==1?.30f*MathF.Sin((float)garmentTime*5):0)){
+            garmentAccum=0;garmentMs=0;garmentPoseInterrupted=true;garmentStatus="Waiting for valid collision pose (solver frozen; counters from last step)";return;
+        }
+        if(garmentMotion==2&&garmentSettings.Body&&garmentBoneCollision)
+            target+=Vector3.Transform(garmentAlignment.Delta,targetQ);
+        if(garmentPoseInterrupted){
+            // No catch-up impulse after a rejected/missing pose.
+            garmentOrigin=target;garmentRotation=targetQ;g.Reset(target,targetQ);
+            garmentPoseInterrupted=false;garmentAccum=0;garmentMs=0;garmentStatus="Valid pose recovered; solver rebased";
+            return;
+        }
         garmentAccum+=Math.Min(elapsed,.05);int steps=Math.Min(6,(int)(garmentAccum/h));
         if(steps==0)return;
         var start=garmentOrigin;var startQ=garmentRotation;long tick=Stopwatch.GetTimestamp();
@@ -116,7 +155,7 @@ public sealed partial class Plugin {
     void DrawGarmentPhysics(LiftMesh current){
         ImGui.Separator();ImGui.PushID("B74Garment");
         try{
-            ImGui.TextUnformatted(T("B7.5 真實衣物 XPBD 與碰撞預覽","B7.5 indexed garment XPBD and contact preview"));
+            ImGui.TextUnformatted(T("B7.5b 真實衣物 XPBD 與碰撞預覽","B7.5b indexed garment XPBD and contact preview"));
             ImGui.TextWrapped(T("使用目前選取的實際網格。先確認只有布料，再建立解算器。僅 CPU 預覽；支援近似膠囊及粒子碰撞，無蒙皮或遊戲寫回。","Uses the selected actual mesh. Confirm cloth only before initialization. CPU preview with approximate capsule and particle contacts; no skinning or game writes."));
             if(garment!=null&&(!ReferenceEquals(garmentSource,current)||!garmentFaces.SequenceEqual(current.SelectedFaces)))ResetGarmentPreview();
             if(ImGui.SliderFloat(T("腰部固定高度比例","Top anchor fraction"),ref garmentAnchor,0,.80f)){ResetGarmentPreview();}
@@ -153,7 +192,11 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("接觸摩擦（近似）","Contact friction (approximate)"),ref garmentFriction,0,1);
             StepGarment();
             ImGui.TextWrapped(garmentCollisionStatus);
-            if(garmentBoneCollision&&garmentSettings.Body)ImGui.TextWrapped(garmentLegLengths);
+            if(garmentBoneCollision&&garmentSettings.Body){
+                ImGui.TextWrapped(garmentLegLengths);
+                ImGui.TextWrapped(garmentAlignmentStatus);
+                if(ImGui.Button(T("站立時重新校準骨盆","Recalibrate pelvis while standing")))RestartGarment();
+            }
             ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | body projections {g.BodyContacts} | self projections {g.SelfContacts} | residual movable penetration {g.MaxBodyPenetration*1000:F2} mm");
             ImGui.TextWrapped($"Mesh {current.MeshId} | render vertices {current.Points.Length} | particles {g.P.Length} | pinned {g.PinnedCount} | movable {g.P.Length-g.PinnedCount}");
             ImGui.TextWrapped($"Stretch {g.StretchCount} | Bend {g.BendCount} | protected unanchored islands {g.OrphanComponents}");

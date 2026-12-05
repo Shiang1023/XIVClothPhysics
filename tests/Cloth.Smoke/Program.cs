@@ -262,3 +262,28 @@ Reject(()=>GarmentLegProxy.FromDoubleKnees(
     new(-.08f,.27f,0),new(.08f,.27f,0),
     new(-.2f,.35f,-.1f),new(.2f,.70f,.1f),.07f,.05f,.08f,0));
 Console.WriteLine("PASS double-knee mapping with short b-c segment, actual d endpoint and invalid calf guard");
+
+// Standing calibration must survive ordinary model-space vertical hip motion,
+// while rejecting an unrelated frame or an invalid initial alignment.
+var pelvisAlign=new GarmentPoseAlignment();
+var alignLo=new Vector3(-.2f,.35f,-.1f);var alignHi=new Vector3(.2f,.7f,.1f);
+var standingHip=new Vector3(0,.65f,0);
+var alignZero=pelvisAlign.Measure(standingHip,alignLo,alignHi);
+if(alignZero!=Vector3.Zero||pelvisAlign.ReferenceHip.HasValue)throw new Exception("premature pelvis calibration");
+pelvisAlign.Accept(standingHip,alignZero);
+var jumpingHip=standingHip+new Vector3(0,.5f,0);
+var alignDelta=pelvisAlign.Measure(jumpingHip,alignLo,alignHi);
+if(MathF.Abs(alignDelta.Y-.5f)>1e-6f||pelvisAlign.RawDistance<=.4f)throw new Exception("animated hip translation not separated");
+var shiftedProxy=GarmentLegProxy.FromDoubleKnees(
+    new Vector3(-.08f,1.15f,0)-alignDelta,new Vector3(.08f,1.15f,0)-alignDelta,
+    new Vector3(-.08f,.82f,0)-alignDelta,new Vector3(.08f,.82f,0)-alignDelta,
+    new Vector3(-.08f,.78f,0)-alignDelta,new Vector3(.08f,.78f,0)-alignDelta,
+    new Vector3(-.08f,.5f,0)-alignDelta,new Vector3(.08f,.5f,0)-alignDelta,
+    alignLo,alignHi,.07f,.05f,.08f,0);
+if(Vector3.Distance(shiftedProxy[1].A+alignDelta,new Vector3(-.08f,1.15f,0))>1e-6f)throw new Exception("calibrated capsule world position changed");
+pelvisAlign.Accept(jumpingHip,alignDelta);
+Reject(()=>pelvisAlign.Measure(standingHip+Vector3.UnitY,alignLo,alignHi));
+if(pelvisAlign.Delta!=alignDelta||pelvisAlign.ReferenceHip!=standingHip)throw new Exception("rejected pose modified accepted alignment");
+pelvisAlign.Clear();Reject(()=>pelvisAlign.Measure(jumpingHip,alignLo,alignHi));
+if(pelvisAlign.ReferenceHip.HasValue)throw new Exception("failed calibration accepted");
+Console.WriteLine("PASS pelvis-relative alignment, jump translation, preserved world capsule positions and invalid pose guard");

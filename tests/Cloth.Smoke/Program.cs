@@ -111,7 +111,7 @@ Console.WriteLine("PASS indexed position fingerprint and range checks");
 var liftRaw=new byte[100];for(int i=0;i<liftRaw.Length;i++)liftRaw[i]=0xA5;
 void LiftF(int o,float v)=>System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(liftRaw.AsSpan(o,4),v);
 void LiftH(int o,float v)=>System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(liftRaw.AsSpan(o,2),BitConverter.HalfToUInt16Bits((Half)v));
-for(int i=0;i<2;i++){LiftF(i*20,0);LiftF(i*20+4,i);LiftF(i*20+8,0);LiftH(40+i*16,0);LiftH(42+i*16,i);LiftH(44+i*16,0);}
+for(int i=0;i<2;i++){LiftF(i*20,0);LiftF(i*20+4,i);LiftF(i*20+8,0);LiftH(40+i*16,0);LiftH(42+i*16,i);LiftH(44+i*16,0);}LiftH(72,0);LiftH(74,2);LiftH(76,0);
 var lift=StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2),new LiftStream(40,16,0,2,14)},.1f,.2f);
 if(lift.Changed!=2||!lift.Data.AsSpan(20,20).SequenceEqual(liftRaw.AsSpan(20,20))||!lift.Data.AsSpan(56).SequenceEqual(liftRaw.AsSpan(56))||
    MathF.Abs(MeshGeometry.DecodePositions(lift.Data,0,20,0,2,2)[0].Y-.1f)>1e-6f||
@@ -127,8 +127,9 @@ if(islands.Length!=2||MeshIslands.Build(islandPoints,islandIndices,false).Length
 var mask=MeshIslands.Mask(islandPoints.Length,islands,new[]{1});
 if(mask.Count(x=>x)!=3||mask[0]||mask[9]||!mask[6])throw new Exception("island mask");
 Reject(()=>MeshIslands.Build(islandPoints,new[]{0,1,10}));
-var masked=StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2,new[]{false,false}),new LiftStream(40,16,0,2,14,new[]{true,false})},.1f,.2f);
-if(masked.Changed!=1||!masked.Data.AsSpan(0,40).SequenceEqual(liftRaw.AsSpan(0,40))||!masked.Data.AsSpan(56).SequenceEqual(liftRaw.AsSpan(56)))throw new Exception("masked lift changed protected bytes");
+var masked=StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(40,16,0,3,14,new[]{true,true,false})},.1f,.2f);
+if(masked.Changed!=1||!masked.Data.AsSpan(0,42).SequenceEqual(liftRaw.AsSpan(0,42))||!masked.Data.AsSpan(44).SequenceEqual(liftRaw.AsSpan(44)))throw new Exception("masked lift changed protected bytes");
+Reject(()=>StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(40,16,0,3,14,new[]{false,false,false})},.1f,.2f));
 Reject(()=>StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2,new[]{true})},.1f,.2f));
 Console.WriteLine("PASS deterministic islands, exact seam weld, unreferenced protection and masked float/half lift");
 

@@ -20,7 +20,7 @@ public sealed partial class Plugin {
         public int SelectedFaceCount=>SelectedFaces.Count(x=>x);
         public bool[] VertexMask()=>TriangleRegions.BuildInteriorVertexMask(Points.Length,Indices,SelectedFaces);
     }
-    sealed class LiftLod(int index,LiftMesh[] meshes){public int Index=index;public LiftMesh[] Meshes=meshes;}
+    sealed class LiftLod(int index,int firstMeshId,int meshCount,LiftMesh[] meshes){public int Index=index,FirstMeshId=firstMeshId,MeshCount=meshCount;public LiftMesh[] Meshes=meshes;}
     LiftLod[] liftLods=[];
     string liftFileHash="",liftStatus="Not exported";
     float liftAmount=.10f,liftYaw,liftPitch,liftAngle=30;
@@ -35,7 +35,7 @@ public sealed partial class Plugin {
             var result=new List<LiftLod>();int totalFaces=0;
             for(int l=0;l<lodCount;l++){
                 var lod=file.Lods[l];int first=lod.MeshIndex,count=lod.MeshCount;
-                if(count<1||count>128||first<0||first+count>file.Meshes.Length||first+count>file.VertexDeclarations.Length)
+                if(count<0||count>128||first<0||first+count>file.Meshes.Length||first+count>file.VertexDeclarations.Length)
                     throw new ArgumentException($"LOD{l}: invalid mesh range");
                 var meshes=new List<LiftMesh>();
                 var vb=file.Data.AsSpan(checked((int)h.VertexOffset[l]),checked((int)h.VertexBufferSize[l]));
@@ -57,12 +57,12 @@ public sealed partial class Plugin {
                     if(totalFaces>300000)throw new ArgumentException("Face selection limit exceeded");
                     meshes.Add(new(l,id,m.MaterialIndex,points,indices,material,e.Type,stream,stride,e.Offset,vertexOffset));
                 }
-                if(meshes.Count==0)throw new ArgumentException($"LOD{l}: no supported indexed position meshes");
-                result.Add(new(l,meshes.ToArray()));
+                result.Add(new(l,first,count,meshes.ToArray()));
             }
+            if(totalFaces==0)throw new ArgumentException("No supported indexed position meshes in any LOD");
             liftLods=result.ToArray();liftFileHash=DrawCorrelation.IndexFingerprint(file.Data);
             liftStatus=$"Loaded {lodCount} LODs / {result.Sum(x=>x.Meshes.Length)} supported meshes / {totalFaces} faces. All masks empty.";
-            liftMesh=liftLods[0].Meshes[0].MeshId;
+            liftMesh=liftLods.SelectMany(x=>x.Meshes).Select(x=>(int?)x.MeshId).FirstOrDefault()??-1;
         }catch(Exception ex){liftStatus="Face analysis failed: "+ex.Message;}
     }
     void DrawStaticLift(){
@@ -73,6 +73,7 @@ public sealed partial class Plugin {
         if(liftLods.Length==0){ImGui.TextWrapped(liftStatus);return;}
         for(int l=0;l<liftLods.Length;l++){if(l>0)ImGui.SameLine();if(ImGui.RadioButton($"LOD{l} ({liftLods[l].Meshes.Sum(m=>m.SelectedFaceCount)} faces)##b72lod",liftLod==l)){liftLod=l;liftSeed=-1;liftConsent=false;}}
         var currentLod=liftLods[liftLod];
+        if(currentLod.Meshes.Length==0){ImGui.TextWrapped(T("此 LOD 沒有支援的可選 Mesh；請切換其他 LOD。","No supported selectable mesh in this LOD; choose another."));return;}
         foreach(var part in currentLod.Meshes){
             ImGui.PushID(part.MeshId);
             string label=$"Mesh {part.MeshId} | {part.Points.Length} v | {part.Indices.Length/3} tri | {part.Role}";
@@ -80,6 +81,7 @@ public sealed partial class Plugin {
             ImGui.PopID();
         }
         var current=currentLod.Meshes.FirstOrDefault(m=>m.MeshId==liftMesh)??currentLod.Meshes[0];
+        if(liftMesh!=current.MeshId)liftMesh=current.MeshId;
         if(current.Role==MeshRole.Unknown){
             if(ImGui.Checkbox(T("允許選取未知材質（我已確認不是皮膚）","Allow unknown material (I confirmed it is not skin)"),ref current.AllowUnknown))liftConsent=false;
         }else ImGui.TextWrapped("Material: "+current.Material+" | "+current.Role);
@@ -151,13 +153,15 @@ public sealed partial class Plugin {
             var targets=new List<LiftStream>();var regions=new List<FileStreamRange>();
             for(int l=0;l<liftLods.Length;l++){
                 var lod=file.Lods[l];var selectedLod=liftLods[l];
-                if(lod.MeshCount!=selectedLod.Meshes.Length||lod.MeshIndex!=selectedLod.Meshes.Min(m=>m.MeshId))
+                if(lod.MeshCount!=selectedLod.MeshCount||lod.MeshIndex!=selectedLod.FirstMeshId)
                     throw new InvalidOperationException($"LOD{l} mesh layout changed");
-                regions.Add(new(h.VertexOffset[l],h.VertexBufferSize[l]));regions.Add(new(h.IndexOffset[l],h.IndexBufferSize[l]));
+                if(h.VertexBufferSize[l]>0)regions.Add(new(h.VertexOffset[l],h.VertexBufferSize[l]));
+                if(h.IndexBufferSize[l]>0)regions.Add(new(h.IndexOffset[l],h.IndexBufferSize[l]));
                 foreach(var part in selectedLod.Meshes.Where(m=>m.SelectedFaceCount>0)){
                     if(!part.CanSelect||part.Role is MeshRole.Body or MeshRole.Rigid)throw new InvalidOperationException("Protected/unknown material selected");
                     var m=file.Meshes[part.MeshId];
-                    if(m.MaterialIndex!=part.MaterialIndex||m.VertexCount!=part.Points.Length||m.IndexCount!=part.Indices.Length)
+                    if(m.MaterialIndex!=part.MaterialIndex||m.VertexCount!=part.Points.Length||m.IndexCount!=part.Indices.Length||
+                       part.Stream>=m.VertexStreamCount||m.VertexBufferOffset[part.Stream]!=part.VertexOffset||m.VertexBufferStride[part.Stream]!=part.Stride)
                         throw new InvalidOperationException("Selected mesh identity changed");
                     var shader=live.MaterialSamples.FirstOrDefault(x=>x.Index==part.MaterialIndex);
                     if(shader==null||shader.Shader=="unknown"||shader.Shader.EndsWith("/skin.shpk",StringComparison.OrdinalIgnoreCase))

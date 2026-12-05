@@ -10,6 +10,17 @@ public sealed class GarmentXpbd {
     public readonly int[] VertexToNode;
     readonly List<Cloth.Constraint> stretch=new(),bend=new();
     readonly GarmentContacts contacts;
+    readonly (int A,int B,float Length)[] diagnosticEdges;
+    public readonly record struct PoseEvidence(float MinEdgeRatio,float MaxEdgeRatio,int ShortEdges,int Edges,int MovableOverlap,int PinnedOverlap,float MovableDepth,float PinnedDepth);
+    public PoseEvidence InspectPose(Vector3[] targets,IReadOnlyList<BodyCapsule> capsules,float gap){
+        ValidateTargets(targets);float min=float.PositiveInfinity,max=0,md=0,pd=0;int shortEdges=0,m=0,p=0;
+        foreach(var edge in diagnosticEdges){float ratio=Vector3.Distance(targets[edge.A],targets[edge.B])/edge.Length;min=Math.Min(min,ratio);max=Math.Max(max,ratio);if(ratio<.25f)shortEdges++;}
+        for(int i=0;i<targets.Length;i++){
+            float depth=0;foreach(var c in capsules)depth=Math.Max(depth,GarmentContacts.Penetration(targets[i],c,gap));
+            if(W[i]>0){md=Math.Max(md,depth);if(depth>1e-5f)m++;}else{pd=Math.Max(pd,depth);if(depth>1e-5f)p++;}
+        }
+        return new(float.IsFinite(min)?min:0,max,shortEdges,diagnosticEdges.Length,m,p,md,pd);
+    }
     readonly Vector3[] contactNormals;
     Vector3[]? previousTargets;
     public float MaxAnimatedEdgeRatio {get;private set;}=1;
@@ -71,6 +82,7 @@ public sealed class GarmentXpbd {
             var k=Key(side[0],side[1]);
             if(!opposite.ContainsKey(k)&&bends.Add(k))Add(bend,k.Item1,k.Item2);
         }
+        diagnosticEdges=opposite.Keys.Select(e=>(A:e.Item1,B:e.Item2,Length:Vector3.Distance(Rest[e.Item1],Rest[e.Item2]))).Where(e=>e.Length>1e-6f).ToArray();
         contacts=new GarmentContacts(opposite.Keys.Concat(bends));contactNormals=new Vector3[P.Length];
         Reset(Vector3.Zero,Quaternion.Identity);
     }
@@ -118,8 +130,8 @@ public sealed class GarmentXpbd {
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
         float[]? stretchLengths=null,bendLengths=null;
         if(guided){
-            stretchLengths=stretch.Select(c=>GarmentAnimationGuide.Length(c.L,Vector3.Distance(targets![c.A],targets[c.B]),guide!.StretchBlend,.8f,1.25f)).ToArray();
-            bendLengths=bend.Select(c=>GarmentAnimationGuide.Length(c.L,Vector3.Distance(targets![c.A],targets[c.B]),guide!.BendBlend,.25f,2f)).ToArray();
+            stretchLengths=stretch.Select(c=>guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),false)).ToArray();
+            bendLengths=bend.Select(c=>guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),true)).ToArray();
         }
         foreach(var c in stretch)c.Lambda=0;foreach(var c in bend)c.Lambda=0;
         for(int it=0;it<s.Iterations;it++){

@@ -393,3 +393,19 @@ for(int k=0;k<60;k++){
     if(contactGuide.MaxBodyPenetration>1e-5f)throw new Exception("guide bypassed final capsule contact");
 }
 Console.WriteLine($"PASS animation guide, animated constraint bounds, moving target pins and final capsule priority ({guideBase.MaxGuideError:F3} -> {guideSim.MaxGuideError:F3} m)");
+
+var poseDiagnostic=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var compressedPose=poseDiagnostic.Rest.Select(p=>new Vector3(p.X*.1f,p.Y,p.Z)).ToArray();
+var evidencePose=poseDiagnostic.InspectPose(compressedPose,Array.Empty<BodyCapsule>(),.003f);
+if(evidencePose.MinEdgeRatio>.101f||evidencePose.MaxEdgeRatio<.999f||evidencePose.ShortEdges==0||evidencePose.MovableOverlap!=0)throw new Exception("posed edge evidence");
+var overlapEvidence=poseDiagnostic.InspectPose(poseDiagnostic.Rest,new[]{new BodyCapsule(new(-.1f,0,0),new(-.1f,.3f,0),.035f)},.003f);
+if(overlapEvidence.MovableOverlap==0||overlapEvidence.PinnedOverlap==0||overlapEvidence.MovableDepth<.037f)throw new Exception("pose overlap evidence");
+var exactGuide=new GarmentAnimationGuide{PosedLengths=true};
+if(MathF.Abs(exactGuide.ReferenceLength(1,.1f,false)-.1f)>1e-6f||MathF.Abs(exactGuide.ReferenceLength(1,0,true)-.05f)>1e-6f||
+   MathF.Abs(exactGuide.ReferenceLength(1,10,false)-4)>1e-6f)throw new Exception("posed length bounds");
+var exactTargets=poseDiagnostic.Rest.Select(p=>new Vector3(p.X*.5f,p.Y,p.Z)).ToArray();
+poseDiagnostic.Reset(Vector3.Zero,Quaternion.Identity,exactTargets);
+var exactSettings=new ClothSettings{Gravity=0,Body=false,Self=false,Iterations=12};
+for(int k=0;k<60;k++)poseDiagnostic.Step(dt,exactSettings,Vector3.Zero,Quaternion.Identity,null,.15f,.004f,null,exactTargets,exactGuide);
+if(poseDiagnostic.MaxGuideError>1e-5f||poseDiagnostic.MaxAnimatedEdgeRatio>1.001f)throw new Exception("posed metric equilibrium");
+Console.WriteLine("PASS posed edge and capsule overlap diagnostics, bounded animated metric and zero-force equilibrium");

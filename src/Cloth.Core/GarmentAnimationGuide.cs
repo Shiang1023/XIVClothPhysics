@@ -4,6 +4,13 @@ namespace XIVClothPhysics;
 // Optional animation-guided dynamics. Contacts run AFTER the soft guide,
 // so this is not a final-position blend that can undo collision projection.
 public sealed class GarmentAnimationGuide {
+    public bool PosedLengths;
+    public float ReferenceLength(float rest,float posed,bool bending){
+        // Experimental: use the animation metric directly, with only a numeric
+        // floor and a conservative upper guard, rather than a rest-biased blend.
+        if(PosedLengths)return Math.Clamp(posed,Math.Max(1e-7f,rest*.05f),rest*4f);
+        return Length(rest,posed,bending?BendBlend:StretchBlend,bending?.25f:.8f,bending?2f:1.25f);
+    }
     public float Follow=.65f,StretchBlend=.25f,BendBlend=.8f,SoftDistance=.08f;
     public void Sanitize(){
         static float S(float v,float lo,float hi,float d)=>float.IsFinite(v)?Math.Clamp(v,lo,hi):d;

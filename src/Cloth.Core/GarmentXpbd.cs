@@ -81,24 +81,29 @@ public sealed class GarmentXpbd {
         float dl=(-(d-c.L)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null){
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
-        s.Sanitize();
+        s.Sanitize();stability?.Sanitize();
         if(!float.IsFinite(friction)||friction<0||friction>1)throw new ArgumentException("Invalid friction");
         if(capsules!=null&&(capsules.Count>12||capsules.Any(c=>!Finite(c.A)||!Finite(c.B)||!float.IsFinite(c.Radius)||c.Radius<.005f||c.Radius>.3f)))throw new ArgumentException("Invalid collision capsule");
         if(s.Self&&P.Length>GarmentContacts.MaxSelfNodes)throw new ArgumentException("Self-contact node limit; disable self collision");
         BodyContacts=SelfContacts=0;MaxBodyPenetration=0;Array.Clear(contactNormals);
         var rootVelocity=(o-frameOrigin)/dt;
+        if(stability!=null)rootVelocity=GarmentStability.Limit(rootVelocity,stability.MaxLagSpeed);
         float carry=1-s.Inertia,damp=MathF.Exp(-s.Damping*dt);
         var dq=q*Quaternion.Conjugate(frameRotation);
         for(int i=0;i<P.Length;i++){
             if(W[i]==0){Prev[i]=P[i];P[i]=Cloth.World(Rest[i],o,q);V[i]=Vector3.Zero;continue;}
-            if(carry>0){
+            if(stability!=null){
+                P[i]=stability.Carry(P[i],frameOrigin,o,dq,s.Inertia,dt);
+                V[i]=Vector3.Transform(V[i],dq);
+            }else if(carry>0){
                 var carried=Vector3.Transform(P[i]-frameOrigin,dq)+o;
                 P[i]=Vector3.Lerp(P[i],carried,carry);
                 V[i]=Vector3.Lerp(V[i],Vector3.Transform(V[i],dq),carry);
             }
             Prev[i]=P[i];V[i]*=damp;P[i]+=V[i]*dt;P[i].Y-=s.Gravity*dt*dt;
+            if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(Rest[i],o,q),q,dt);
         }
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);

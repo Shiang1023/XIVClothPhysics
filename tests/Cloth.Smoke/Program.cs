@@ -326,3 +326,24 @@ if(GarmentActorSelection.Resolve(false,ordinaryActor,null,null)!=ordinaryActor||
    GarmentActorSelection.IsGposeCandidate(200)||!GarmentActorSelection.IsGposeCandidate(439)||GarmentActorSelection.IsGposeCandidate(440))
     throw new Exception("GPose explicit actor routing or identity");
 Console.WriteLine("PASS explicit GPose actor routing, no local fallback and actor replacement guard");
+
+var stab=new GarmentStability();
+var stabOld=Vector3.Zero;var stabNew=new Vector3(0,.5f,0);
+var stabQ=Quaternion.CreateFromAxisAngle(Vector3.UnitX,MathF.PI/2);
+var stabPoint=new Vector3(0,-.3f,0);
+var stabCarry=stab.Carry(stabPoint,stabOld,stabNew,stabQ,1,dt);
+var stabFullyCarried=Cloth.World(stabPoint,stabNew,stabQ);
+if(Vector3.Distance(stabCarry,stabFullyCarried)>stab.MaxLagSpeed*dt+1e-6f)throw new Exception("bounded animation inertia");
+if(!GarmentStability.IsStandingReference(new(0,.7f,0),new(0,1.2f,0),new(-.1f,0,0),new(.1f,0,0))||
+   GarmentStability.IsStandingReference(new(0,.7f,0),new(0,.7f,.5f),new(-.1f,.7f,-.6f),new(.1f,.7f,-.6f)))throw new Exception("GPose upright reference guard");
+var stableGarment=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var stableSettings=new ClothSettings{Body=false,Self=false,Gravity=9.8f,Stretch=.95f,Bend=.8f,Damping=5,Inertia=.3f,Iterations=12};
+for(int k=0;k<360;k++){
+    float time=k*dt;
+    var root=new Vector3(.08f*MathF.Sin(time*5),.15f*MathF.Sin(time*7),0);
+    var turn=Quaternion.CreateFromAxisAngle(Vector3.UnitX,1.4f*MathF.Sin(time*3));
+    stableGarment.Step(dt,stableSettings,root,turn,null,.15f,.004f,stab);
+    if(stableGarment.MaxStretchRatio>1.5f)throw new Exception("stabilized garment stretch");
+    for(int j=0;j<garmentPoints.Length;j++)if(stableGarment.IsPinned(j)&&Vector3.Distance(stableGarment.LocalVertex(j),garmentPoints[j])>1e-5f)throw new Exception("stabilized pin drift");
+}
+Console.WriteLine("PASS bounded pose inertia, GPose standing reference and stabilized rotating garment");

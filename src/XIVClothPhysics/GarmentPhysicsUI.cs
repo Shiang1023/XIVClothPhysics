@@ -7,6 +7,9 @@ public sealed partial class Plugin {
     LiftMesh? garmentSource;
     bool[] garmentFaces=[];
     ClothSettings garmentSettings=new(){Body=false,Self=false};
+    readonly GarmentStability garmentStability=new();
+    bool garmentStabilize=true,garmentAnatomicalGpose=true;
+    string garmentOrientationStatus="Orientation not sampled";
     bool garmentRun,garmentWeld=true,garmentRest=true,garmentAnchors=true;
     float garmentAnchor=.20f,garmentYaw,garmentPitch,garmentZoom=1.4f;
     int garmentMotion;
@@ -59,6 +62,16 @@ public sealed partial class Plugin {
             int pelvisIndex=Array.FindIndex(garmentBoneProbe.Items,b=>b.Name=="j_kosi");
             if(pelvisIndex<0)throw new ArgumentException("Missing pelvis rotation bone: j_kosi");
             var pelvisRotation=garmentBoneProbe.Items[pelvisIndex].Rotation;
+            if(client.IsGPosing){
+                var neck=Find("j_kubi");
+                if(!garmentAlignment.ReferenceHip.HasValue&&!GarmentStability.IsStandingReference(hip,neck,dl,dr))
+                    throw new ArgumentException("GPose reference is not upright; stop animation and recalibrate standing");
+                if(garmentAnatomicalGpose){
+                    if(!BodyPose.TryFrame(hip,neck,al,ar,out _,out var anatomical))throw new ArgumentException("Invalid anatomical hip/torso frame");
+                    pelvisRotation=anatomical;
+                }
+                garmentOrientationStatus=garmentAnatomicalGpose?"GPose orientation: hip/torso anatomical frame":"GPose orientation: j_kosi rotation";
+            }else garmentOrientationStatus="Normal orientation: j_kosi rotation";
             var frame=garmentAlignment.MeasureRigid(hip,pelvisRotation,garmentLo,garmentHi);
             // Unpose all sampled joints by the same rigid pelvis frame. The
             // solver applies that frame once, preserving the sampled positions.
@@ -165,7 +178,7 @@ public sealed partial class Plugin {
                 }
                 if(garmentSettings.Body&&!garmentBoneCollision)BuildGarmentColliders(garmentMotion==1?.30f*MathF.Sin((float)garmentTime*5):0);
                 var worldCapsules=garmentLocalCapsules.Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
-                g.Step(h,garmentSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap);garmentAccum-=h;
+                g.Step(h,garmentSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null);garmentAccum-=h;
             }
             garmentAccum=Math.Clamp(garmentAccum,0,h);garmentMs=Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
             garmentStatus="Running indexed garment XPBD preview";
@@ -174,7 +187,7 @@ public sealed partial class Plugin {
     void DrawGarmentPhysics(LiftMesh current){
         ImGui.Separator();ImGui.PushID("B74Garment");
         try{
-            ImGui.TextUnformatted(T("B7.5e 真實衣物 XPBD 與碰撞預覽","B7.5e indexed garment XPBD and contact preview"));
+            ImGui.TextUnformatted(T("B7.6 真實衣物 XPBD 與碰撞預覽","B7.6 indexed garment XPBD and contact preview"));
             ImGui.TextWrapped(T("使用目前選取的實際網格。先確認只有布料，再建立解算器。僅 CPU 預覽；支援近似膠囊及粒子碰撞，無蒙皮或遊戲寫回。","Uses the selected actual mesh. Confirm cloth only before initialization. CPU preview with approximate capsule and particle contacts; no skinning or game writes."));
             if(garment!=null&&(!ReferenceEquals(garmentSource,current)||!garmentFaces.SequenceEqual(current.SelectedFaces)))ResetGarmentPreview();
             if(ImGui.SliderFloat(T("腰部固定高度比例","Top anchor fraction"),ref garmentAnchor,0,.80f)){ResetGarmentPreview();}
@@ -193,6 +206,20 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("阻尼","Damping"),ref garmentSettings.Damping,0,12);
             ImGui.SliderFloat(T("慣性","Inertia"),ref garmentSettings.Inertia,0,1);
             ImGui.SliderInt(T("解算迭代次數","Iterations"),ref garmentSettings.Iterations,3,15);
+            ImGui.Separator();
+            ImGui.TextUnformatted(T("B7.6 動畫穩定化","B7.6 animation stabilization"));
+            if(ImGui.Checkbox(T("限制慣性並加入形狀回復","Bound inertia and add rest recovery"),ref garmentStabilize))RestartGarment(true);
+            ImGui.SliderFloat(T("垂直慣性倍率","Vertical inertia multiplier"),ref garmentStability.VerticalInertia,0,1);
+            ImGui.SliderFloat(T("旋轉慣性倍率","Rotation inertia multiplier"),ref garmentStability.RotationInertia,0,1);
+            ImGui.SliderFloat(T("形狀回復強度","Rest recovery"),ref garmentStability.Recovery,0,40);
+            ImGui.SliderFloat(T("慣性相對速度上限","Relative inertia speed cap"),ref garmentStability.MaxLagSpeed,.1f,4);
+            if(client.IsGPosing&&ImGui.Checkbox(T("GPose 使用髖部與軀幹方向","GPose anatomical hip/torso orientation"),ref garmentAnatomicalGpose))RestartGarment();
+            ImGui.TextWrapped(garmentOrientationStatus);
+            if(ImGui.Button(T("套用穩定測試參數","Apply stable test parameters"))){
+                garmentSettings.Stretch=.95f;garmentSettings.Bend=.8f;garmentSettings.Damping=5;garmentSettings.Inertia=.3f;garmentSettings.Iterations=12;
+                garmentStability.VerticalInertia=.35f;garmentStability.RotationInertia=.35f;garmentStability.Recovery=12;garmentStability.MaxLagSpeed=1.5f;
+                garmentStabilize=true;RestartGarment(true);
+            }
             ImGui.SliderFloat(T("預覽縮放","Zoom"),ref garmentZoom,.6f,3);
             ImGui.SliderFloat(T("水平視角","Yaw"),ref garmentYaw,-MathF.PI,MathF.PI);
             ImGui.SliderFloat(T("垂直視角","Pitch"),ref garmentPitch,-1.45f,1.45f);

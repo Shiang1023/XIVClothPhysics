@@ -409,3 +409,25 @@ var exactSettings=new ClothSettings{Gravity=0,Body=false,Self=false,Iterations=1
 for(int k=0;k<60;k++)poseDiagnostic.Step(dt,exactSettings,Vector3.Zero,Quaternion.Identity,null,.15f,.004f,null,exactTargets,exactGuide);
 if(poseDiagnostic.MaxGuideError>1e-5f||poseDiagnostic.MaxAnimatedEdgeRatio>1.001f)throw new Exception("posed metric equilibrium");
 Console.WriteLine("PASS posed edge and capsule overlap diagnostics, bounded animated metric and zero-force equilibrium");
+
+var regionalGuide=new GarmentAnimationGuide{Regional=true,PosedLengths=true,Follow=.35f,Hem=.1f};
+regionalGuide.Sanitize();
+if(regionalGuide.Influence(0)!=1||MathF.Abs(regionalGuide.Influence(1)-.1f)>1e-6f||
+    regionalGuide.Influence(.25f)<=regionalGuide.Influence(.75f)||
+    regionalGuide.Correction(Vector3.Zero,Vector3.UnitX,dt,10,.1f).Length()>=regionalGuide.Correction(Vector3.Zero,Vector3.UnitX,dt,10,1).Length())
+    throw new Exception("regional influence gradient");
+var regionalSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+if(regionalSim.HemCount==0||regionalSim.AnchorDistance.Max()!=1||Enumerable.Range(0,regionalSim.W.Length).Any(i=>regionalSim.W[i]==0&&regionalSim.AnchorDistance[i]!=0))
+    throw new Exception("anchor path region");
+var regionalTargets=(Vector3[])regionalSim.Rest.Clone();
+regionalSim.Reset(Vector3.Zero,Quaternion.Identity,regionalTargets);
+for(int k=0;k<120;k++){
+    regionalSim.Step(dt,new ClothSettings{Gravity=0,Body=false,Self=false,Iterations=10},Vector3.Zero,Quaternion.Identity,null,.15f,.004f,null,regionalTargets,regionalGuide);
+    if(regionalSim.HemRmsOffset>1e-5f)throw new Exception("regional zero-force equilibrium");
+}
+for(int k=0;k<60;k++){
+    regionalSim.Step(dt,new ClothSettings{Gravity=9.8f,Body=false,Self=false,Iterations=10},Vector3.Zero,Quaternion.Identity,null,.15f,.004f,null,regionalTargets,regionalGuide);
+    for(int i=0;i<regionalSim.P.Length;i++)if(regionalSim.W[i]==0&&regionalSim.P[i]!=regionalTargets[i])throw new Exception("regional pin drift");
+}
+if(!float.IsFinite(regionalSim.HemRmsOffset)||regionalSim.HemRmsOffset<=0)throw new Exception("free region has no gravity response");
+Console.WriteLine("PASS mesh-geodesic regions, graded guide, fixed pins and independent gravity response");

@@ -11,7 +11,7 @@ public sealed partial class Plugin {
     bool garmentStabilize=true,garmentAnatomicalGpose=true;
     bool garmentSkinOverlay=true,garmentSkinPins,garmentPureSkin,garmentGuideEnabled=true;
     readonly GarmentAnimationGuide garmentGuide=new();
-    bool garmentBypassBody,garmentBypassSelf;
+    bool garmentBypassBody,garmentBypassSelf,garmentShowRegions;
     GarmentXpbd.PoseEvidence? garmentPoseEvidence;
     void RebaseGarmentExperiment(){garmentPoseInterrupted=true;garmentAccum=0;}
     Vector3[] garmentSkinRender=[],garmentSkinNodes=[],garmentAppliedSkin=[];
@@ -229,7 +229,7 @@ public sealed partial class Plugin {
     void DrawGarmentPhysics(LiftMesh current){
         ImGui.Separator();ImGui.PushID("B74Garment");
         try{
-            ImGui.TextUnformatted(T("B7.6c 真實衣物 XPBD 與碰撞預覽","B7.6c indexed garment XPBD and contact preview"));
+            ImGui.TextUnformatted(T("B7.7 真實衣物 XPBD 與碰撞預覽","B7.7 indexed garment XPBD and contact preview"));
             ImGui.TextWrapped(T("使用目前選取的實際網格。先確認只有布料，再建立解算器。僅 CPU 預覽；支援近似膠囊及粒子碰撞，無蒙皮或遊戲寫回。","Uses the selected actual mesh. Confirm cloth only before initialization. CPU preview with approximate capsule and particle contacts; no skinning or game writes."));
             if(garment!=null&&(!ReferenceEquals(garmentSource,current)||!garmentFaces.SequenceEqual(current.SelectedFaces)))ResetGarmentPreview();
             if(ImGui.SliderFloat(T("腰部固定高度比例","Top anchor fraction"),ref garmentAnchor,0,.80f)){ResetGarmentPreview();}
@@ -292,6 +292,23 @@ public sealed partial class Plugin {
             if(ImGui.Checkbox(T("略過自碰撞解算","Bypass self projections"),ref garmentBypassSelf))RebaseGarmentExperiment();
             ImGui.TextWrapped(T("診斷開關：略過碰撞不代表沒有穿模。實際動畫邊長模式會覆蓋下方拉伸與彎曲參考混合，保留數值上下限。","Diagnostic bypass is not collision-free. Posed lengths override stretch/bend reference blends with numeric bounds."));
             ImGui.SliderFloat(T("動畫跟隨強度","Animation follow strength"),ref garmentGuide.Follow,0,1);
+            ImGui.Separator();
+            ImGui.TextUnformatted(T("B7.7 分區動畫控制","B7.7 regional animation control"));
+            if(ImGui.Checkbox(T("分區自由布料（實驗）","Regional free cloth (experimental)"),ref garmentGuide.Regional))RebaseGarmentExperiment();
+            ImGui.Checkbox(T("顯示分區粒子","Show region particles"),ref garmentShowRegions);
+            ImGui.SliderFloat(T("近固定點動畫倍率","Near-anchor animation multiplier"),ref garmentGuide.NearAnchor,0,1);
+            ImGui.SliderFloat(T("自由裙擺動畫倍率","Free hem animation multiplier"),ref garmentGuide.Hem,0,1);
+            ImGui.SliderFloat(T("過渡曲線","Transition power"),ref garmentGuide.TransitionPower,.25f,4);
+            ImGui.SliderFloat(T("裙擺保留動畫邊長比例","Hem animated metric retention"),ref garmentGuide.HemMetric,0,1);
+            if(ImGui.Button(T("套用自由布料測試","Apply free cloth test"))){
+                garmentGuide.Regional=true;garmentGuide.PosedLengths=true;garmentGuideEnabled=true;
+                garmentGuide.Follow=.35f;garmentGuide.NearAnchor=1;garmentGuide.Hem=.1f;garmentGuide.TransitionPower=1;garmentGuide.HemMetric=1;
+                garmentGuide.SoftDistance=.20f;garmentStability.Recovery=2;garmentSettings.Inertia=.7f;
+                garmentStability.VerticalInertia=.7f;garmentStability.RotationInertia=.7f;garmentStabilize=true;
+                garmentSkinPins=true;garmentPureSkin=false;garmentBypassBody=garmentBypassSelf=false;garmentShowRegions=true;
+                RebaseGarmentExperiment();
+            }
+            ImGui.TextWrapped(T("分區依原始網格到固定點的最短路徑；不改固定點或碰撞優先順序。裙擺邊長比例先保持 1，單獨驗證自由運動。","Regions use bind-mesh distance to pins. Pins and contact priority unchanged. Keep hem metric retention at 1 initially to isolate free motion."));
             ImGui.SliderFloat(T("動畫拉伸參考混合","Animated stretch reference blend"),ref garmentGuide.StretchBlend,0,1);
             ImGui.SliderFloat(T("動畫彎曲參考混合","Animated bend reference blend"),ref garmentGuide.BendBlend,0,1);
             ImGui.SliderFloat(T("柔性偏移範圍 (m)","Soft deviation range (m)"),ref garmentGuide.SoftDistance,.02f,.25f);
@@ -316,6 +333,7 @@ public sealed partial class Plugin {
             else ImGui.TextWrapped($"Max displacement {g.MaxDisplacement*1000:F1} mm | max edge ratio {g.MaxStretchRatio:F3} | solver {garmentMs:F2} ms/frame");
             ImGui.TextWrapped($"Projection mode: body {(garmentPureSkin||garmentBypassBody||!garmentSettings.Body?"OFF":"ON")} | self {(garmentPureSkin||garmentBypassSelf||!garmentSettings.Self?"OFF":"ON")} | posed lengths {(garmentGuide.PosedLengths&&garmentSkinPins&&garmentGuideEnabled?"ON":"OFF")}");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Max vs skin target {g.MaxGuideError*1000:F1} mm | max edge vs animated {g.MaxAnimatedEdgeRatio:F3} | animation guide {(garmentGuideEnabled?"on":"off")}");
+            if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Free region (distance >=75%): {g.HemCount} particles | RMS offset {g.HemRmsOffset*1000:F1} mm | max {g.HemMaxOffset*1000:F1} mm | RMS world speed {g.HemRmsSpeed:F3} m/s");
             ImGui.TextWrapped(garmentStatus);
             var p=current.Points;var lo=p[0];var hi=lo;foreach(var v in p){lo=Vector3.Min(lo,v);hi=Vector3.Max(hi,v);}
             var center=(lo+hi)*.5f;float radius=Math.Max(.05f,(hi-lo).Length()*.5f);
@@ -341,6 +359,10 @@ public sealed partial class Plugin {
                 if(garmentRest&&!garmentPureSkin)Tri(orig,0x777F858D);
                 if(skin.Length==p.Length)Tri(skin,0xFFD98CDB);
                 if(!garmentPureSkin)Tri(sim,current.SelectedFaces[f]?0xFF69D5A4u:0xFF888888u);
+            }
+            if(garmentShowRegions&&!garmentPureSkin)for(int i=0;i<p.Length;i++){
+                float t=g.AnchorDistance[g.VertexToNode[i]];
+                if(!g.IsPinned(i))dl.AddCircleFilled(sim[i],2.3f,t>=.75f?0xFF65D6A4u:t>=.35f?0xFFD98CDBu:0xFF70A5F0u);
             }
             if(garmentAnchors&&!garmentPureSkin)for(int i=0;i<p.Length;i++)if(g.IsPinned(i))dl.AddCircleFilled(sim[i],2.3f,0xFF50D5FF);
             dl.PopClipRect();ImGui.Dummy(size);

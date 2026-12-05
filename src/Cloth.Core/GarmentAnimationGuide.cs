@@ -4,7 +4,20 @@ namespace XIVClothPhysics;
 // Optional animation-guided dynamics. Contacts run AFTER the soft guide,
 // so this is not a final-position blend that can undo collision projection.
 public sealed class GarmentAnimationGuide {
-    public bool PosedLengths;
+    public bool PosedLengths,Regional;
+    // Multipliers of global animation follow; fixed particles are handled separately.
+    public float NearAnchor=1f,Hem=.10f,TransitionPower=1f,HemMetric=1f;
+    public float Influence(float distance){
+        if(!Regional)return 1;
+        float t=MathF.Pow(Math.Clamp(distance,0,1),TransitionPower);
+        t=t*t*(3-2*t);
+        return NearAnchor+(Hem-NearAnchor)*t;
+    }
+    public float Metric(float length,float rest,float distance){
+        if(!Regional)return length;
+        float t=Math.Clamp(distance,0,1);t=t*t*(3-2*t);
+        return length+(rest-length)*(1-HemMetric)*t;
+    }
     public float ReferenceLength(float rest,float posed,bool bending){
         // Experimental: use the animation metric directly, with only a numeric
         // floor and a conservative upper guard, rather than a rest-biased blend.
@@ -14,21 +27,24 @@ public sealed class GarmentAnimationGuide {
     public float Follow=.65f,StretchBlend=.25f,BendBlend=.8f,SoftDistance=.08f;
     public void Sanitize(){
         static float S(float v,float lo,float hi,float d)=>float.IsFinite(v)?Math.Clamp(v,lo,hi):d;
+        NearAnchor=S(NearAnchor,0,1,1);Hem=S(Hem,0,NearAnchor,.10f);
+        TransitionPower=S(TransitionPower,.25f,4,1);HemMetric=S(HemMetric,0,1,1);
         Follow=S(Follow,0,1,.65f);StretchBlend=S(StretchBlend,0,1,.25f);
         BendBlend=S(BendBlend,0,1,.8f);SoftDistance=S(SoftDistance,.02f,.25f,.08f);
     }
     public static float Length(float rest,float posed,float blend,float low,float high)=>
         rest+(Math.Clamp(posed,rest*low,rest*high)-rest)*blend;
-    public Vector3 CarryDelta(Vector3 prev,Vector3 next)=>GarmentStability.Limit((next-prev)*Follow,.035f);
-    public Vector3 Correction(Vector3 p,Vector3 target,float dt,int iterations){
-        if(Follow<=0)return Vector3.Zero;
+    public Vector3 CarryDelta(Vector3 prev,Vector3 next,float influence=1)=>GarmentStability.Limit((next-prev)*(Follow*influence),.035f);
+    public Vector3 Correction(Vector3 p,Vector3 target,float dt,int iterations,float influence=1){
+        float follow=Follow*influence;
+        if(follow<=0)return Vector3.Zero;
         var d=target-p;float len=d.Length();if(len<1e-8f)return Vector3.Zero;
-        float rate=Follow*(8+72*Follow);
+        float rate=follow*(8+72*follow);
         float fraction=1-MathF.Exp(-rate*dt/iterations);
         // Soft leash, not a hard distance limit: collisions and inextensibility
         // can legitimately keep particles further from their animated targets.
         float excess=Math.Max(0,len-SoftDistance);
-        float amount=Math.Min(len,len*fraction+excess*Follow*.35f/iterations);
+        float amount=Math.Min(len,len*fraction+excess*follow*.35f/iterations);
         return GarmentStability.Limit(d*(amount/len),.015f);
     }
 }

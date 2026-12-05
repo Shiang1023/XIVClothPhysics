@@ -11,6 +11,32 @@ public sealed class GarmentXpbd {
     readonly List<Cloth.Constraint> stretch=new(),bend=new();
     readonly GarmentContacts contacts;
     readonly (int A,int B,float Length)[] diagnosticEdges;
+    public readonly float[] AnchorDistance;
+    public float HemRmsOffset {get;private set;}
+    public float HemMaxOffset {get;private set;}
+    public float HemRmsSpeed {get;private set;}
+    public int HemCount {get;private set;}
+    // Multi-source shortest path on the original, welded triangle graph.
+    // Normalize within each connected component; no frame-by-frame mask changes.
+    static float[] BuildAnchorDistance(int count,float[] w,(int A,int B,float Length)[] edges,int[] components){
+        var graph=Enumerable.Range(0,count).Select(_=>new List<(int,float)>()).ToArray();
+        foreach(var e in edges){graph[e.A].Add((e.B,e.Length));graph[e.B].Add((e.A,e.Length));}
+        var dist=Enumerable.Repeat(float.PositiveInfinity,count).ToArray();
+        var q=new PriorityQueue<int,float>();
+        for(int i=0;i<count;i++)if(w[i]==0){dist[i]=0;q.Enqueue(i,0);}
+        while(q.TryDequeue(out int i,out float d)){
+            if(d>dist[i])continue;
+            foreach(var (j,len) in graph[i]){float n=d+len;if(n<dist[j]){dist[j]=n;q.Enqueue(j,n);}}
+        }
+        var max=new Dictionary<int,float>();
+        for(int i=0;i<count;i++)if(float.IsFinite(dist[i]))max[components[i]]=Math.Max(max.GetValueOrDefault(components[i]),dist[i]);
+        for(int i=0;i<count;i++){
+            if(w[i]==0){dist[i]=0;continue;}
+            if(!float.IsFinite(dist[i])||!max.TryGetValue(components[i],out float m)||m<=0)throw new ArgumentException("Movable particle has no anchor path");
+            dist[i]=Math.Clamp(dist[i]/m,0,1);
+        }
+        return dist;
+    }
     public readonly record struct PoseEvidence(float MinEdgeRatio,float MaxEdgeRatio,int ShortEdges,int Edges,int MovableOverlap,int PinnedOverlap,float MovableDepth,float PinnedDepth);
     public PoseEvidence InspectPose(Vector3[] targets,IReadOnlyList<BodyCapsule> capsules,float gap){
         ValidateTargets(targets);float min=float.PositiveInfinity,max=0,md=0,pd=0;int shortEdges=0,m=0,p=0;
@@ -83,13 +109,15 @@ public sealed class GarmentXpbd {
             if(!opposite.ContainsKey(k)&&bends.Add(k))Add(bend,k.Item1,k.Item2);
         }
         diagnosticEdges=opposite.Keys.Select(e=>(A:e.Item1,B:e.Item2,Length:Vector3.Distance(Rest[e.Item1],Rest[e.Item2]))).Where(e=>e.Length>1e-6f).ToArray();
+        AnchorDistance=BuildAnchorDistance(Rest.Length,W,diagnosticEdges,Enumerable.Range(0,Rest.Length).Select(Find).ToArray());
+        HemCount=Enumerable.Range(0,W.Length).Count(i=>W[i]>0&&AnchorDistance[i]>=.75f);
         contacts=new GarmentContacts(opposite.Keys.Concat(bends));contactNormals=new Vector3[P.Length];
         Reset(Vector3.Zero,Quaternion.Identity);
     }
     public void Reset(Vector3 o,Quaternion q,Vector3[]? targets=null){
         ValidateTargets(targets);
         frameOrigin=o;frameRotation=q;previousTargets=targets==null?null:(Vector3[])targets.Clone();
-        MaxAnimatedEdgeRatio=1;MaxGuideError=0;
+        MaxAnimatedEdgeRatio=1;MaxGuideError=0;HemRmsOffset=HemMaxOffset=HemRmsSpeed=0;
         for(int i=0;i<P.Length;i++){P[i]=Prev[i]=Cloth.World(targets?[i]??Rest[i],o,q);V[i]=Vector3.Zero;}
         MaxDisplacement=0;MaxStretchRatio=1;BodyContacts=SelfContacts=0;MaxBodyPenetration=0;
     }
@@ -104,6 +132,8 @@ public sealed class GarmentXpbd {
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();
         bool guided=guide!=null&&targets!=null;
+        float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i]):1;
+        float Metric(Cloth.Constraint c,bool bending){float l=guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),bending);return guide.Metric(l,c.L,(AnchorDistance[c.A]+AnchorDistance[c.B])*.5f);}
         if(!float.IsFinite(friction)||friction<0||friction>1)throw new ArgumentException("Invalid friction");
         if(capsules!=null&&(capsules.Count>12||capsules.Any(c=>!Finite(c.A)||!Finite(c.B)||!float.IsFinite(c.Radius)||c.Radius<.005f||c.Radius>.3f)))throw new ArgumentException("Invalid collision capsule");
         if(s.Self&&P.Length>GarmentContacts.MaxSelfNodes)throw new ArgumentException("Self-contact node limit; disable self collision");
@@ -122,21 +152,21 @@ public sealed class GarmentXpbd {
                 P[i]=Vector3.Lerp(P[i],carried,carry);
                 V[i]=Vector3.Lerp(V[i],Vector3.Transform(V[i],dq),carry);
             }
-            if(guided&&previousTargets!=null)P[i]+=Vector3.Transform(guide!.CarryDelta(previousTargets[i],targets![i]),q);
+            if(guided&&previousTargets!=null)P[i]+=Vector3.Transform(guide!.CarryDelta(previousTargets[i],targets![i],Influence(i)),q);
             Prev[i]=P[i];V[i]*=damp;P[i]+=V[i]*dt;P[i].Y-=s.Gravity*dt*dt;
-            if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(targets?[i]??Rest[i],o,q),q,dt);
+            if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(targets?[i]??Rest[i],o,q),q,dt)*Influence(i);
         }
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
         float[]? stretchLengths=null,bendLengths=null;
         if(guided){
-            stretchLengths=stretch.Select(c=>guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),false)).ToArray();
-            bendLengths=bend.Select(c=>guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),true)).ToArray();
+            stretchLengths=stretch.Select(c=>Metric(c,false)).ToArray();
+            bendLengths=bend.Select(c=>Metric(c,true)).ToArray();
         }
         foreach(var c in stretch)c.Lambda=0;foreach(var c in bend)c.Lambda=0;
         for(int it=0;it<s.Iterations;it++){
             if(guided)for(int i=0;i<P.Length;i++)if(W[i]>0)
-                P[i]+=guide!.Correction(P[i],Cloth.World(targets![i],o,q),dt,s.Iterations);
+                P[i]+=guide!.Correction(P[i],Cloth.World(targets![i],o,q),dt,s.Iterations,Influence(i));
             for(int j=0;j<stretch.Count;j++)Solve(stretch[j],aS,stretchLengths?[j]??stretch[j].L);
             for(int j=0;j<bend.Count;j++)Solve(bend[j],aB,bendLengths?[j]??bend[j].L);
             if(s.Self)SelfContacts+=contacts.SelfProject(P,Rest,W,selfGap);
@@ -145,13 +175,16 @@ public sealed class GarmentXpbd {
                 if(hit){contactNormals[i]+=next-P[i];P[i]=next;BodyContacts++;}
             }
         }
-        MaxDisplacement=0;MaxStretchRatio=1;
+        MaxDisplacement=0;MaxStretchRatio=1;HemMaxOffset=0;float hemSquared=0,hemSpeedSquared=0;
         for(int i=0;i<P.Length;i++){
             if(W[i]>0){V[i]=(P[i]-Prev[i])/dt;if(contactNormals[i].LengthSquared()>1e-12f)V[i]=GarmentContacts.Friction(V[i]-rootVelocity,contactNormals[i],friction)+rootVelocity;float speed=V[i].Length();if(speed>3)V[i]*=3/speed;
                 if(s.Body&&capsules!=null)foreach(var c in capsules)MaxBodyPenetration=Math.Max(MaxBodyPenetration,GarmentContacts.Penetration(P[i],c,s.Gap));}
             if(!Finite(P[i])||!Finite(V[i]))throw new InvalidOperationException("Nonfinite garment simulation");
-            MaxDisplacement=Math.Max(MaxDisplacement,Vector3.Distance(P[i],Cloth.World(targets?[i]??Rest[i],o,q)));
+            float error=Vector3.Distance(P[i],Cloth.World(targets?[i]??Rest[i],o,q));
+            MaxDisplacement=Math.Max(MaxDisplacement,error);
+            if(W[i]>0&&AnchorDistance[i]>=.75f){HemMaxOffset=Math.Max(HemMaxOffset,error);hemSquared+=error*error;hemSpeedSquared+=V[i].LengthSquared();}
         }
+        HemRmsOffset=HemCount>0?MathF.Sqrt(hemSquared/HemCount):0;HemRmsSpeed=HemCount>0?MathF.Sqrt(hemSpeedSquared/HemCount):0;
         MaxAnimatedEdgeRatio=1;MaxGuideError=targets!=null?MaxDisplacement:0;
         foreach(var c in stretch){
             float len=Vector3.Distance(P[c.A],P[c.B]);

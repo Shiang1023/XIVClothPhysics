@@ -2,7 +2,7 @@
   "Author": "Shiang1023",
   "Name": "XIV Cloth Physics - Preview",
   "InternalName": "XIVClothPhysics",
-  "AssemblyVersion": "0.5.9.1",
+  "AssemblyVersion": "0.5.9.2",
   "DalamudApiLevel": 13,
   "ApplicableVersion": "any",
   "Punchline": "Local PMP/MDL preview and whole-mesh selection",

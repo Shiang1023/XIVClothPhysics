@@ -11,3 +11,6 @@ The standalone CI tests archive discovery and weights with synthetic bytes; actu
 
 ## B7.3a (0.5.9.1)
 Accept optional UTF-8 BOM in default and group JSON files. Regression test covers BOM and plain JSON in one synthetic archive. No change to model export restrictions.
+
+## B7.3b (0.5.9.2)
+User's v6 skirt has a 72-byte variable palette section; legacy Lumina assumes 396 bytes. Reproduced the exact negative count from the old offset. New preview-only MdlFile subclass uses original bytes and Lumina header/geometry metadata readers, with bounded v5/v6 palette parsing. Relative offsets use four-byte units. Tail shape/neck/bounds data is not parsed; local export remains disabled. Synthetic CI fixtures only; user's archive inspected independently, not committed. Local API13 compile and UI import must still be tested. Format reference: https://github.com/TexTools/xivModdingFramework/blob/master/xivModdingFramework/Models/FileTypes/Mdl.cs

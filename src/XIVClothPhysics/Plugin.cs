@@ -90,7 +90,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.5M-B7.3a - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.5M-B7.3b - Preview",ref open);try{if(!draw)return;
         ImGui.Checkbox("English UI",ref english);
         DrawMeshPreview();
         ImGui.TextUnformatted(T("原版裝備 Mesh 唯讀預覽","Vanilla equipment mesh read-only preview"));

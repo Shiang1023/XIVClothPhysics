@@ -168,3 +168,24 @@ if(influence[0].Count!=2||influence[1].Count!=1||Math.Abs(influence[0].Weight+in
 Reject(()=>VertexWeightEvidence.Summarize(rawWeights,2,0,8,4,8,1));
 Reject(()=>LocalModelArchive.Preflight(new byte[68]));
 Console.WriteLine("PASS local PMP option mappings (UTF-8 with and without BOM), MDL preflight and normalized blend weight evidence");
+
+var v6Fixture=new byte[32];
+void Put16(byte[] b,int o,ushort v)=>System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(o,2),v);
+void Put32(byte[] b,int o,uint v)=>System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(o,4),v);
+// Two palettes; second offset relative to its own entry, non-contiguous data.
+Put16(v6Fixture,0,3);Put16(v6Fixture,2,3);Put16(v6Fixture,4,5);Put16(v6Fixture,6,2);
+Put16(v6Fixture,12,1);Put16(v6Fixture,14,3);Put16(v6Fixture,16,5);Put16(v6Fixture,24,0);Put16(v6Fixture,26,2);
+var v6Palettes=LocalMdlMetadata.ReadPalettes(v6Fixture,2,6,true);
+if(!v6Palettes[0].SequenceEqual(new ushort[]{1,3,5})||!v6Palettes[1].SequenceEqual(new ushort[]{0,2}))throw new Exception("v6 relative palettes");
+var badPalette=(byte[])v6Fixture.Clone();Put16(badPalette,4,99);Reject(()=>LocalMdlMetadata.ReadPalettes(badPalette,2,6,true));
+badPalette=(byte[])v6Fixture.Clone();Put16(badPalette,12,6);Reject(()=>LocalMdlMetadata.ReadPalettes(badPalette,2,6,true));
+var v5Fixture=new byte[132];Put16(v5Fixture,0,3);Put16(v5Fixture,2,2);Put32(v5Fixture,128,2);
+if(!LocalMdlMetadata.ReadPalettes(v5Fixture,1,6,false)[0].SequenceEqual(new ushort[]{3,2}))throw new Exception("v5 palette");
+var mdlFixture=new byte[800];Put32(mdlFixture,0,0x01000006);Put16(mdlFixture,12,1);Put16(mdlFixture,14,1);
+Put32(mdlFixture,16,700);Put32(mdlFixture,28,760);Put32(mdlFixture,40,60);Put32(mdlFixture,52,6);mdlFixture[64]=1;mdlFixture[76]=255;
+// Header at 212, 1 mesh, 1 material, 6 bone names, 2 bone tables; 12-byte palette data + 8-byte directory.
+Put16(mdlFixture,216,1);Put16(mdlFixture,222,1);Put16(mdlFixture,224,6);Put16(mdlFixture,226,2);Put16(mdlFixture,256,6);
+var localLayout=LocalMdlMetadata.Locate(mdlFixture);
+if(localLayout.Header!=212||localLayout.BoneStart!=512||localLayout.BoneEnd!=532)throw new Exception("v6 metadata layout");
+Put16(mdlFixture,256,400);Reject(()=>LocalMdlMetadata.Locate(mdlFixture));
+Console.WriteLine("PASS v5/v6 bone palette layout, relative offsets, metadata bounds and invalid index guards");

@@ -35,7 +35,7 @@ public sealed partial class Plugin {
                 try{
                     using var stream=OpenLocalArchive(localArchiveSnapshot);using var zip=new ZipArchive(stream,ZipArchiveMode.Read);
                     LoadLocalModel(LocalModelArchive.ReadModel(zip,c),c.GamePath,c.Group+" / "+c.Option);
-                }catch(Exception ex){localStatus="PMP load failed: "+ex.Message;}
+                }catch(Exception ex){localStatus="PMP load failed: "+ex.GetType().Name+": "+ex.Message;}
             }
             ImGui.PopID();
         }
@@ -48,7 +48,7 @@ public sealed partial class Plugin {
                 if(fs.Length<1||fs.Length>LocalModelArchive.MaxMdlBytes)throw new ArgumentException("MDL size limit");
                 var bytes=new byte[checked((int)fs.Length)];fs.ReadExactly(bytes);
                 LoadLocalModel(bytes,target,"Local MDL");
-            }catch(Exception ex){localStatus="MDL load failed: "+ex.Message;}
+            }catch(Exception ex){localStatus="MDL load failed: "+ex.GetType().Name+": "+ex.Message;}
         }
         ImGui.TextWrapped(localStatus);
     }
@@ -59,7 +59,7 @@ public sealed partial class Plugin {
         MdlFile file;
         try{
             using(var fs=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))fs.Write(bytes);
-            file=data.GameData.GetFileFromDisk<MdlFile>(temp);
+            file=data.GameData.GetFileFromDisk<LocalPreviewMdlFile>(temp);
         }finally{if(File.Exists(temp))File.Delete(temp);}
         if(file==null||!file.Data.AsSpan().SequenceEqual(bytes))throw new InvalidOperationException("Lumina source bytes mismatch");
         ResetLiftRegions();ResetLocalModel();meshParts=[];meshSelection=-1;loadedPath="";meshCandidates=[];searchedPath=target;mdlPath=target;loadedAlternative=false;
@@ -68,7 +68,7 @@ public sealed partial class Plugin {
         resourceSample=null;resourceStatus="Local model loaded; sample equipped resource separately";prefixStatus="Not compared";
         PopulateMeshPreview(file,target,false);
         loadedLocalModel=file;localLabel=label;
-        localStatus=$"Loaded {label} | {file.FileHeader.LodCount} LOD(s) | SHA256 {DrawCorrelation.IndexFingerprint(bytes)}";
+        localStatus=$"Loaded {label} | MDL V{file.FileHeader.Version&0xFF} | {file.FileHeader.LodCount} LOD(s) | SHA256 {DrawCorrelation.IndexFingerprint(bytes)}";
     }
     static string WeightDetails(MdlFile file,int lod,int id){
         try{

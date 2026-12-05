@@ -1,6 +1,6 @@
 # XIVClothPhysics
 
-**Mesh development branch: V0.5M-B7.3b (0.5.9.2)** — [local model preview](docs/V05MB73-TEST.md). Public release information below remains unchanged.
+**Mesh development branch: V0.5M-B7.4 (0.5.10.0)** — [indexed garment XPBD](docs/V05MB74-TEST.md). Public release information below remains unchanged.
 
 FFXIV 繁中服 Dalamud API13 衣物物理研究專案。
 

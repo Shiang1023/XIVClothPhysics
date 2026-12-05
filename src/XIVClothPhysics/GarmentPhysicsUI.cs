@@ -1,0 +1,127 @@
+using Dalamud.Bindings.ImGui;
+using System.Numerics;
+using System.Diagnostics;
+namespace XIVClothPhysics;
+public sealed partial class Plugin {
+    GarmentXpbd? garment;
+    LiftMesh? garmentSource;
+    bool[] garmentFaces=[];
+    ClothSettings garmentSettings=new(){Body=false,Self=false};
+    bool garmentRun,garmentWeld=true,garmentRest=true,garmentAnchors=true;
+    float garmentAnchor=.20f,garmentYaw,garmentPitch,garmentZoom=1.4f;
+    int garmentMotion;
+    double garmentLast,garmentAccum,garmentTime,garmentMs;
+    Vector3 garmentOrigin,garmentReference,garmentLastPlayer;
+    Quaternion garmentRotation=Quaternion.Identity;
+    float garmentReferenceYaw;
+    uint garmentZone;
+    bool garmentHaveRoot;
+    string garmentStatus="Select a cloth mesh and initialize";
+    void ResetGarmentPreview(){
+        garment=null;garmentSource=null;garmentFaces=[];garmentRun=false;garmentHaveRoot=false;garmentAccum=0;garmentTime=0;garmentMs=0;
+        garmentStatus="Select a cloth mesh and initialize";
+    }
+    void RestartGarment(){
+        garmentOrigin=Vector3.Zero;garmentRotation=Quaternion.Identity;garment?.Reset(garmentOrigin,garmentRotation);
+        garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentTime=0;garmentHaveRoot=false;garmentMs=0;
+    }
+    void InitGarment(LiftMesh current){
+        ResetGarmentPreview();
+        try{
+            if(current.Role!=MeshRole.EquipmentCandidate&&current.Role!=MeshRole.Cloth)throw new ArgumentException("Only confirmed equipment-cloth candidates are supported");
+            garment=new GarmentXpbd(current.Points,current.Indices,current.VertexMask(),garmentAnchor,garmentWeld);
+            garmentSource=current;garmentFaces=(bool[])current.SelectedFaces.Clone();
+            RestartGarment();garmentRun=true;garmentStatus="Running indexed garment XPBD preview";
+        }catch(Exception ex){garmentStatus="Initialization failed: "+ex.Message;}
+    }
+    void StepGarment(){
+        var g=garment;if(g==null)return;
+        double now=clock.Elapsed.TotalSeconds,elapsed=now-garmentLast;garmentLast=now;
+        if(!garmentRun){garmentAccum=0;garmentHaveRoot=false;return;}
+        if(elapsed<0||elapsed>.25){garmentAccum=0;garmentHaveRoot=false;return;}
+        const float h=1f/120;
+        Vector3 target=Vector3.Zero;Quaternion targetQ=Quaternion.Identity;
+        if(garmentMotion==2){
+            var player=objects.LocalPlayer;
+            if(!client.IsLoggedIn||player==null){garmentHaveRoot=false;garmentAccum=0;garmentStatus="Waiting for local character";return;}
+            var p=player.Position;var r=player.Rotation;uint z=client.TerritoryType;
+            if(!float.IsFinite(p.X)||!float.IsFinite(p.Y)||!float.IsFinite(p.Z)||!float.IsFinite(r)){garmentHaveRoot=false;garmentAccum=0;return;}
+            if(!garmentHaveRoot||z!=garmentZone||Vector3.Distance(p,garmentLastPlayer)>1f||Vector3.Distance(p,garmentReference)>5f){
+                RestartGarment();garmentHaveRoot=true;garmentReference=garmentLastPlayer=p;garmentReferenceYaw=r;garmentZone=z;return;
+            }
+            garmentLastPlayer=p;
+            target=Vector3.Transform(p-garmentReference,Quaternion.CreateFromAxisAngle(Vector3.UnitY,-garmentReferenceYaw));
+            targetQ=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.IEEERemainder(r-garmentReferenceYaw,2*MathF.PI));
+        }
+        garmentAccum+=Math.Min(elapsed,.05);int steps=Math.Min(6,(int)(garmentAccum/h));
+        if(steps==0)return;
+        var start=garmentOrigin;var startQ=garmentRotation;long tick=Stopwatch.GetTimestamp();
+        try{
+            for(int i=0;i<steps;i++){
+                garmentTime+=h;
+                if(garmentMotion==1){
+                    float t=(float)garmentTime;
+                    target=new(.065f*MathF.Sin(t*5),.018f*MathF.Sin(t*10),.035f*MathF.Sin(t*5));
+                    targetQ=Quaternion.CreateFromAxisAngle(Vector3.UnitY,.30f*MathF.Sin(t*4));
+                    garmentOrigin=target;garmentRotation=targetQ;
+                }else{
+                    float u=(float)(i+1)/steps;garmentOrigin=Vector3.Lerp(start,target,u);garmentRotation=Quaternion.Slerp(startQ,targetQ,u);
+                }
+                g.Step(h,garmentSettings,garmentOrigin,garmentRotation);garmentAccum-=h;
+            }
+            garmentAccum=Math.Clamp(garmentAccum,0,h);garmentMs=Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
+            garmentStatus="Running indexed garment XPBD preview";
+        }catch(Exception ex){RestartGarment();garmentRun=false;garmentStatus="Paused: "+ex.Message;}
+    }
+    void DrawGarmentPhysics(LiftMesh current){
+        ImGui.Separator();ImGui.PushID("B74Garment");
+        try{
+            ImGui.TextUnformatted(T("B7.4 真實衣物 XPBD 動態預覽","B7.4 indexed garment XPBD preview"));
+            ImGui.TextWrapped(T("使用目前選取的實際網格。先確認只有布料，再建立解算器。僅 CPU 預覽，無身體碰撞、蒙皮或遊戲寫回。","Uses the selected actual mesh. Confirm cloth only before initialization. CPU preview; no body collision, skinning or game writes."));
+            if(garment!=null&&(!ReferenceEquals(garmentSource,current)||!garmentFaces.SequenceEqual(current.SelectedFaces)))ResetGarmentPreview();
+            if(ImGui.SliderFloat(T("腰部固定高度比例","Top anchor fraction"),ref garmentAnchor,0,.80f)){ResetGarmentPreview();}
+            if(ImGui.Checkbox(T("合併完全重合的接縫頂點","Weld exact coincident seams"),ref garmentWeld))ResetGarmentPreview();
+            if(ImGui.Button(T("確認布料並啟動 XPBD","Confirm cloth and start XPBD")))InitGarment(current);
+            ImGui.SameLine();if(ImGui.Button(T("重置 XPBD","Reset XPBD"))){RestartGarment();}
+            if(garment==null){ImGui.TextWrapped(garmentStatus);return;}
+            var g=garment;
+            string[] motions=[T("靜止","Stand"),T("模擬擺動","Synthetic sway"),T("角色根節點","Live root motion")];
+            for(int i=0;i<motions.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(motions[i],garmentMotion==i)&&garmentMotion!=i){garmentMotion=i;RestartGarment();}}
+            if(ImGui.Checkbox(T("執行 XPBD","Run XPBD"),ref garmentRun)){garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentHaveRoot=false;}
+            ImGui.SliderFloat(T("重力 (m/s²)","Gravity"),ref garmentSettings.Gravity,0,20);
+            ImGui.SliderFloat(T("拉伸硬度","Stretch stiffness"),ref garmentSettings.Stretch,0,1);
+            ImGui.SliderFloat(T("彎曲阻力（近似）","Approximate bend"),ref garmentSettings.Bend,0,1);
+            ImGui.SliderFloat(T("阻尼","Damping"),ref garmentSettings.Damping,0,12);
+            ImGui.SliderFloat(T("慣性","Inertia"),ref garmentSettings.Inertia,0,1);
+            ImGui.SliderInt(T("解算迭代次數","Iterations"),ref garmentSettings.Iterations,3,15);
+            ImGui.SliderFloat(T("預覽縮放","Zoom"),ref garmentZoom,.6f,3);
+            ImGui.SliderFloat(T("水平視角","Yaw"),ref garmentYaw,-MathF.PI,MathF.PI);
+            ImGui.SliderFloat(T("垂直視角","Pitch"),ref garmentPitch,-1.45f,1.45f);
+            ImGui.Checkbox(T("原形對照","Rest overlay"),ref garmentRest);ImGui.SameLine();ImGui.Checkbox(T("顯示固定點","Anchors"),ref garmentAnchors);
+            StepGarment();
+            ImGui.TextWrapped($"Mesh {current.MeshId} | render vertices {current.Points.Length} | particles {g.P.Length} | pinned {g.PinnedCount} | movable {g.P.Length-g.PinnedCount}");
+            ImGui.TextWrapped($"Stretch {g.StretchCount} | Bend {g.BendCount} | protected unanchored islands {g.OrphanComponents}");
+            ImGui.TextWrapped($"Max displacement {g.MaxDisplacement*1000:F1} mm | max edge ratio {g.MaxStretchRatio:F3} | solver {garmentMs:F2} ms/frame");
+            ImGui.TextWrapped(garmentStatus);
+            var p=current.Points;var lo=p[0];var hi=lo;foreach(var v in p){lo=Vector3.Min(lo,v);hi=Vector3.Max(hi,v);}
+            var center=(lo+hi)*.5f;float radius=Math.Max(.05f,(hi-lo).Length()*.5f);
+            var size=new Vector2(Math.Max(120,ImGui.GetContentRegionAvail().X),360);
+            var top=ImGui.GetCursorScreenPos();var dl=ImGui.GetWindowDrawList();dl.AddRectFilled(top,top+size,0xFF202027);
+            var rot=Quaternion.CreateFromYawPitchRoll(garmentYaw,garmentPitch,0);
+            float scale=Math.Min(size.X,size.Y)*.36f/radius*garmentZoom;
+            Vector2 Project(Vector3 v){var q=Vector3.Transform(v-center,rot);return top+size*.5f+new Vector2(q.X,-q.Y)*scale;}
+            var orig=p.Select(Project).ToArray();var sim=Enumerable.Range(0,p.Length).Select(i=>Project(g.LocalVertex(i))).ToArray();
+            dl.PushClipRect(top,top+size,true);
+            int stride=Math.Max(1,(current.Indices.Length/3+5999)/6000);
+            for(int f=0;f<current.Indices.Length/3;f+=stride){
+                int i=f*3,a=current.Indices[i],b=current.Indices[i+1],c=current.Indices[i+2];
+                void Tri(Vector2[] v,uint col){dl.AddLine(v[a],v[b],col,1);dl.AddLine(v[b],v[c],col,1);dl.AddLine(v[c],v[a],col,1);}
+                if(garmentRest)Tri(orig,0x777F858D);
+                Tri(sim,current.SelectedFaces[f]?0xFF69D5A4u:0xFF888888u);
+            }
+            if(garmentAnchors)for(int i=0;i<p.Length;i++)if(g.IsPinned(i))dl.AddCircleFilled(sim[i],2.3f,0xFF50D5FF);
+            dl.PopClipRect();ImGui.Dummy(size);
+            ImGui.TextWrapped(T("綠色=解算網格，灰色=原形／保護區，黃色=固定點。角色根節點模式只是位置及轉向，不含腿部動畫；關閉視窗停止預覽。","Green=solved mesh, gray=rest/protected, yellow=anchors. Live root motion is position/yaw only, not leg animation. Closing the window stops preview."));
+        }finally{ImGui.PopID();}
+    }
+}

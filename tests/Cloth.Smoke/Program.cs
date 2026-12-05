@@ -189,3 +189,35 @@ var localLayout=LocalMdlMetadata.Locate(mdlFixture);
 if(localLayout.Header!=212||localLayout.BoneStart!=512||localLayout.BoneEnd!=532)throw new Exception("v6 metadata layout");
 Put16(mdlFixture,256,400);Reject(()=>LocalMdlMetadata.Locate(mdlFixture));
 Console.WriteLine("PASS v5/v6 bone palette layout, relative offsets, metadata bounds and invalid index guards");
+
+// Two connected quads with duplicate seam vertices, plus a disconnected unanchored triangle.
+// Entire source geometry is synthetic and may be freely distributed.
+Vector3[] garmentPoints=[new(-.1f,.3f,0),new(0,.3f,0),new(-.1f,.15f,0),new(0,.15f,0),
+    new(0,.3f,0),new(.1f,.3f,0),new(0,.15f,0),new(.1f,.15f,0),
+    new(-.1f,0,0),new(0,0,0),new(.1f,0,0),new(.3f,0,0),new(.4f,0,0),new(.3f,.05f,0)];
+int[] garmentIndices=[0,2,1,1,2,3,4,6,5,5,6,7,2,8,3,3,8,9,6,9,7,7,9,10,11,12,13];
+var garmentOriginal=(Vector3[])garmentPoints.Clone();
+var garmentMask=Enumerable.Repeat(true,garmentPoints.Length).ToArray();
+var garmentTest=new GarmentXpbd(garmentPoints,garmentIndices,garmentMask,.2f);
+if(garmentTest.P.Length!=12||garmentTest.VertexToNode[1]!=garmentTest.VertexToNode[4]||garmentTest.OrphanComponents!=1||!garmentTest.IsPinned(11)||
+   garmentTest.StretchCount==0||garmentTest.BendCount==0||!garmentTest.IsPinned(0)||garmentTest.IsPinned(8))throw new Exception("garment topology/anchors");
+var garmentZero=new ClothSettings{Gravity=0,Body=false,Self=false};
+for(int k=0;k<120;k++)garmentTest.Step(dt,garmentZero,Vector3.Zero,Quaternion.Identity);
+if(garmentTest.MaxDisplacement>1e-5f)throw new Exception("zero-gravity garment drift");
+var garmentSettingsTest=new ClothSettings{Body=false,Self=false,Stretch=.9f,Bend=.4f};
+float maxGarmentMotion=0;
+for(int k=0;k<480;k++){
+    float time=k*dt;var root=new Vector3(.05f*MathF.Sin(time*5),.015f*MathF.Sin(time*10),0);
+    var turn=Quaternion.CreateFromAxisAngle(Vector3.UnitY,.2f*MathF.Sin(time*3));
+    garmentTest.Step(dt,garmentSettingsTest,root,turn);
+    maxGarmentMotion=Math.Max(maxGarmentMotion,garmentTest.MaxDisplacement);
+    if(garmentTest.MaxStretchRatio>1.5f)throw new Exception("garment edge stretch");
+    for(int j=0;j<garmentPoints.Length;j++)if(garmentTest.IsPinned(j)&&Vector3.Distance(garmentTest.LocalVertex(j),garmentPoints[j])>1e-5f)throw new Exception("garment pin drift");
+    if(Vector3.Distance(garmentTest.LocalVertex(3),garmentTest.LocalVertex(6))>1e-6f)throw new Exception("welded seam split");
+}
+if(maxGarmentMotion<.001f||!garmentPoints.SequenceEqual(garmentOriginal))throw new Exception("garment deformation or input mutation");
+garmentMask[6]=false;var protectedGarment=new GarmentXpbd(garmentPoints,garmentIndices,garmentMask,.2f);
+if(!protectedGarment.IsPinned(3)||!protectedGarment.IsPinned(6))throw new Exception("protected seam must win");
+Reject(()=>new GarmentXpbd(garmentPoints,garmentIndices,new bool[garmentPoints.Length],.2f));
+Reject(()=>new GarmentXpbd(garmentPoints,new[]{0,1,999},garmentMask,.2f));
+Console.WriteLine($"PASS indexed garment XPBD: seam mapping, pins, protected disconnected components, zero gravity, moving root and bounded stretch ({maxGarmentMotion:F3} m)");

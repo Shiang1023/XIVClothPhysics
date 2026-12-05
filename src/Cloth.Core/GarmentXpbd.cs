@@ -1,0 +1,107 @@
+using System.Numerics;
+namespace XIVClothPhysics;
+
+// Independent CPU preview of an indexed garment. No game resource writes.
+// Exact-position seam welding is optional; coincident independent layers can merge.
+public sealed class GarmentXpbd {
+    public const int MaxNodes=12000,MaxFaces=24000;
+    public readonly Vector3[] Rest,P,V,Prev;
+    public readonly float[] W;
+    public readonly int[] VertexToNode;
+    readonly List<Cloth.Constraint> stretch=new(),bend=new();
+    Vector3 frameOrigin;
+    Quaternion frameRotation=Quaternion.Identity;
+    public int StretchCount=>stretch.Count;
+    public int BendCount=>bend.Count;
+    public int PinnedCount=>W.Count(w=>w==0);
+    public int OrphanComponents {get;}
+    public float MaxDisplacement {get;private set;}
+    public float MaxStretchRatio {get;private set;}
+    static bool Finite(Vector3 p)=>float.IsFinite(p.X)&&float.IsFinite(p.Y)&&float.IsFinite(p.Z);
+    static (int,int) Key(int a,int b)=>(Math.Min(a,b),Math.Max(a,b));
+    public GarmentXpbd(Vector3[] points,int[] indices,bool[] movable,float anchorFraction,bool weld=true){
+        if(points.Length<3||points.Length>MaxNodes||indices.Length<3||indices.Length%3!=0||indices.Length/3>MaxFaces||
+           points.Length!=movable.Length||points.Any(p=>!Finite(p)||p.LengthSquared()>10000)||
+           indices.Any(i=>i<0||i>=points.Length)||!float.IsFinite(anchorFraction)||anchorFraction<0||anchorFraction>.95f||
+           !movable.Any(x=>x))throw new ArgumentException("Unsupported garment or empty mask");
+        VertexToNode=new int[points.Length];var rest=new List<Vector3>();var allowed=new List<bool>();var map=new Dictionary<Vector3,int>();
+        for(int i=0;i<points.Length;i++){
+            if(weld&&map.TryGetValue(points[i],out int existing)){VertexToNode[i]=existing;allowed[existing]&=movable[i];}
+            else{int id=rest.Count;VertexToNode[i]=id;rest.Add(points[i]);allowed.Add(movable[i]);if(weld)map.Add(points[i],id);}
+        }
+        Rest=rest.ToArray();P=new Vector3[Rest.Length];V=new Vector3[Rest.Length];Prev=new Vector3[Rest.Length];W=new float[Rest.Length];
+        var lo=points.Where((p,i)=>movable[i]).Min(p=>p.Y);var hi=points.Where((p,i)=>movable[i]).Max(p=>p.Y);
+        if(hi-lo<.0001f)throw new ArgumentException("Selected garment has no vertical extent");
+        for(int i=0;i<Rest.Length;i++)W[i]=allowed[i]&&MeshClassification.Weight(Rest[i].Y,lo,hi,anchorFraction)>0?1:0;
+        var opposite=new Dictionary<(int,int),List<int>>();
+        var faces=new HashSet<(int,int,int)>();
+        var parent=Enumerable.Range(0,Rest.Length).ToArray();var used=new bool[Rest.Length];
+        int Find(int a){while(parent[a]!=a){parent[a]=parent[parent[a]];a=parent[a];}return a;}
+        void Union(int a,int b){a=Find(a);b=Find(b);if(a!=b)parent[Math.Max(a,b)]=Math.Min(a,b);}
+        void AddEdge(int a,int b,int c){var k=Key(a,b);if(!opposite.TryGetValue(k,out var list))opposite[k]=list=new();list.Add(c);Union(a,b);}
+        for(int i=0;i<indices.Length;i+=3){
+            int a=VertexToNode[indices[i]],b=VertexToNode[indices[i+1]],c=VertexToNode[indices[i+2]];
+            if(a==b||b==c||a==c||Vector3.Cross(Rest[b]-Rest[a],Rest[c]-Rest[a]).LengthSquared()<1e-16f)continue;
+            int[] order=[a,b,c];Array.Sort(order);if(!faces.Add((order[0],order[1],order[2])))continue;
+            used[a]=used[b]=used[c]=true;AddEdge(a,b,c);AddEdge(b,c,a);AddEdge(c,a,b);
+        }
+        if(faces.Count==0)throw new ArgumentException("No nondegenerate garment faces");
+        for(int i=0;i<W.Length;i++)if(!used[i])W[i]=0;
+        var anchored=new HashSet<int>();for(int i=0;i<W.Length;i++)if(used[i]&&W[i]==0)anchored.Add(Find(i));
+        var orphan=new HashSet<int>();for(int i=0;i<W.Length;i++)if(used[i]&&W[i]>0&&!anchored.Contains(Find(i))){orphan.Add(Find(i));W[i]=0;}
+        OrphanComponents=orphan.Count;
+        if(!W.Any(w=>w>0))throw new ArgumentException("No movable anchored garment particles; review mask/anchors");
+        var bends=new HashSet<(int,int)>();
+        void Add(List<Cloth.Constraint> list,int a,int b){
+            if(W[a]+W[b]==0)return;float len=Vector3.Distance(Rest[a],Rest[b]);if(len>1e-6f)list.Add(new(a,b,len));
+        }
+        foreach(var pair in opposite){
+            Add(stretch,pair.Key.Item1,pair.Key.Item2);
+            // Opposite-vertex distance is an approximate bend constraint, not a dihedral-angle solver.
+            var side=pair.Value;
+            if(side.Count!=2||side[0]==side[1])continue;
+            var k=Key(side[0],side[1]);
+            if(!opposite.ContainsKey(k)&&bends.Add(k))Add(bend,k.Item1,k.Item2);
+        }
+        Reset(Vector3.Zero,Quaternion.Identity);
+    }
+    public void Reset(Vector3 o,Quaternion q){
+        frameOrigin=o;frameRotation=q;
+        for(int i=0;i<P.Length;i++){P[i]=Prev[i]=Cloth.World(Rest[i],o,q);V[i]=Vector3.Zero;}
+        MaxDisplacement=0;MaxStretchRatio=1;
+    }
+    void Solve(Cloth.Constraint c,float alpha){
+        float wa=W[c.A],wb=W[c.B];var delta=P[c.A]-P[c.B];float d=delta.Length();if(d<1e-9f)return;
+        float dl=(-(d-c.L)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
+        P[c.A]+=wa*correction;P[c.B]-=wb*correction;
+    }
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q){
+        if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
+        s.Sanitize();
+        float carry=1-s.Inertia,damp=MathF.Exp(-s.Damping*dt);
+        var dq=q*Quaternion.Conjugate(frameRotation);
+        for(int i=0;i<P.Length;i++){
+            if(W[i]==0){Prev[i]=P[i];P[i]=Cloth.World(Rest[i],o,q);V[i]=Vector3.Zero;continue;}
+            if(carry>0){
+                var carried=Vector3.Transform(P[i]-frameOrigin,dq)+o;
+                P[i]=Vector3.Lerp(P[i],carried,carry);
+                V[i]=Vector3.Lerp(V[i],Vector3.Transform(V[i],dq),carry);
+            }
+            Prev[i]=P[i];V[i]*=damp;P[i]+=V[i]*dt;P[i].Y-=s.Gravity*dt*dt;
+        }
+        frameOrigin=o;frameRotation=q;
+        float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
+        foreach(var c in stretch)c.Lambda=0;foreach(var c in bend)c.Lambda=0;
+        for(int it=0;it<s.Iterations;it++){foreach(var c in stretch)Solve(c,aS);foreach(var c in bend)Solve(c,aB);}
+        MaxDisplacement=0;MaxStretchRatio=1;
+        for(int i=0;i<P.Length;i++){
+            if(W[i]>0){V[i]=(P[i]-Prev[i])/dt;float speed=V[i].Length();if(speed>3)V[i]*=3/speed;}
+            if(!Finite(P[i])||!Finite(V[i]))throw new InvalidOperationException("Nonfinite garment simulation");
+            MaxDisplacement=Math.Max(MaxDisplacement,Vector3.Distance(P[i],Cloth.World(Rest[i],o,q)));
+        }
+        foreach(var c in stretch)MaxStretchRatio=Math.Max(MaxStretchRatio,Vector3.Distance(P[c.A],P[c.B])/c.L);
+        if(MaxDisplacement>.75f||!float.IsFinite(MaxStretchRatio)||MaxStretchRatio>8)throw new InvalidOperationException("Garment stability limit reached");
+    }
+    public Vector3 LocalVertex(int index)=>Cloth.Local(P[VertexToNode[index]],frameOrigin,frameRotation);
+    public bool IsPinned(int index)=>W[VertexToNode[index]]==0;
+}

@@ -26,7 +26,7 @@ public sealed partial class Plugin {
     float liftAmount=.10f,liftYaw,liftPitch,liftAngle=30;
     bool liftConsent,liftIsolate,liftErase;
     int liftLod,liftMesh=-1,liftSeed=-1;
-    void ResetLiftRegions(){liftLods=[];liftFileHash="";liftLod=0;liftMesh=-1;liftSeed=-1;liftConsent=false;liftStatus="Not exported";}
+    void ResetLiftRegions(){ResetGarmentPreview();liftLods=[];liftFileHash="";liftLod=0;liftMesh=-1;liftSeed=-1;liftConsent=false;liftStatus="Not exported";}
     void PrepareLiftRegions(MdlFile file){
         ResetLiftRegions();
         try{
@@ -131,6 +131,7 @@ public sealed partial class Plugin {
         ImGui.TextWrapped($"Selected faces: {selectedFaces} | meshes: {selectedMeshes} | LODs: {selectedLods}/{liftLods.Length}");
         ImGui.TextWrapped($"Current mesh: {current.SelectedFaceCount} faces | interior movable vertices: {movable} | shared boundary vertices locked: {boundary}");
         ImGui.TextWrapped(T("綠色=選取面及上提預覽，灰色=保護；共享邊界頂點固定。大網格可能抽樣繪製，但點選會檢查完整三角面。","Green=selected faces and lift preview; gray=protected. Shared boundary vertices stay fixed. Large meshes may be draw-sampled; picking checks all faces."));
+        DrawGarmentPhysics(current);
         ImGui.Checkbox(T("確認只選目標布料，沒有皮膚／安全褲／襪子","Confirm only target cloth; no skin/shorts/stockings"),ref liftConsent);
         if(loadedLocalModel!=null)ImGui.TextWrapped(T("本機 MOD 來源目前只開放預覽；尚未確認實際 Penumbra 資源完全相同，不可匯出覆蓋檔。","Imported MOD models are preview-only until live source identity is verified; static replacement export is disabled."));
         bool ready=selectedFaces>0&&liftConsent&&loadedLocalModel==null;

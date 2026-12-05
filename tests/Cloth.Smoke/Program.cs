@@ -99,3 +99,11 @@ if(DrawCorrelation.Match(draws,1080,null).Length!=2||DrawCorrelation.Match(draws
     throw new Exception("draw correlation");
 if(DrawCorrelation.IndexFingerprint(new byte[]{0,1})==DrawCorrelation.IndexFingerprint(new byte[]{1,0}))throw new Exception("index fingerprint");
 Console.WriteLine("PASS draw range validation, ambiguous/relative/absolute candidates and file index fingerprint");
+
+var vertexEvidence=new byte[80];for(int i=0;i<vertexEvidence.Length;i++)vertexEvidence[i]=(byte)i;
+var evidenceIndices=new byte[]{2,0,0,0,2,0};
+var expectedPositionBytes=vertexEvidence.AsSpan(42,12).ToArray().Concat(vertexEvidence.AsSpan(2,12).ToArray()).Concat(vertexEvidence.AsSpan(42,12).ToArray()).ToArray();
+if(IndexedPositionEvidence.Fingerprint(vertexEvidence,evidenceIndices,0,20,2,2,3)!=DrawCorrelation.IndexFingerprint(expectedPositionBytes))throw new Exception("indexed position evidence");
+Reject(()=>IndexedPositionEvidence.Fingerprint(vertexEvidence,new byte[]{3,0},0,20,2,2,3));
+Reject(()=>IndexedPositionEvidence.Fingerprint(vertexEvidence,evidenceIndices,0,20,10,2,3));
+Console.WriteLine("PASS indexed position fingerprint and range checks");

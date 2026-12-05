@@ -16,6 +16,7 @@ EVENT_IDS = []  # optional explicit draw event IDs; empty = filter by index coun
 MAX_EVENTS = 200
 sys.path.insert(0, str(SCRIPT_DIR))
 from match import matches, skin_hint
+from position_evidence import evaluate
 
 def walk(actions):
     for a in actions:
@@ -33,6 +34,7 @@ def inspect(ctrl, manifest):
         raise ValueError("Unsupported manifest")
     shaders = {m["index"]:m["shader"] for m in (manifest.get("render_shaders") or [])}
     counts = {c["count"] for c in candidates}
+    lengths = {str(b.resourceId):int(b.length) for b in ctrl.GetBuffers()}
     events = [a for a in walk(ctrl.GetRootActions()) if
               a.flags & rd.ActionFlags.Drawcall and a.flags & rd.ActionFlags.Indexed
               and a.numIndices in counts and (not EVENT_IDS or a.eventId in EVENT_IDS)]
@@ -47,8 +49,9 @@ def inspect(ctrl, manifest):
             pipe=ctrl.GetPipelineState()
             ib=pipe.GetIBuffer()
             row["index_buffer"]=binding(ib)
+            row["index_buffer"]["resource_length"]=lengths.get(str(ib.resourceId))
             vbs=pipe.GetVBuffers()
-            row["vertex_buffers"]=[binding(b) for b in vbs]
+            row["vertex_buffers"]=[dict(binding(b),resource_length=lengths.get(str(b.resourceId))) for b in vbs]
             inputs=[]
             for attr in pipe.GetVertexInputs():
                 slot=int(attr.vertexBuffer)
@@ -62,9 +65,26 @@ def inspect(ctrl, manifest):
                 row["status"]="unsupported index binding"
             else:
                 begin=int(ib.byteOffset)+int(a.indexOffset)*2
-                raw=bytes(ctrl.GetBufferData(ib.resourceId,begin,int(a.numIndices)*2))
+                size=int(a.numIndices)*2
+                limit=lengths.get(str(ib.resourceId))
+                if limit is None or begin<0 or begin+size>limit:raise ValueError("index read exceeds known resource length")
+                raw=bytes(ctrl.GetBufferData(ib.resourceId,begin,size))
+                if len(raw)!=size:raise ValueError("short index buffer read")
                 row["matches"]=matches(candidates,int(a.numIndices),raw,inputs)
-                for m in row["matches"]:m["protected_skin_hint"]=skin_hint(m["candidate"],shaders)
+                for m in row["matches"]:
+                    c=m["candidate"]
+                    m["protected_skin_hint"]=skin_hint(c,shaders)
+                    slot=c["stream"]
+                    if not 0<=slot<len(vbs) or vbs[slot].resourceId==rd.ResourceId.Null():
+                        m["position_evidence"]={"status":"position slot unbound"}
+                        continue
+                    vb=vbs[slot]
+                    length=lengths.get(str(vb.resourceId))
+                    if length is None:
+                        m["position_evidence"]={"status":"unknown vertex resource length"}
+                        continue
+                    m["position_evidence"]=evaluate(c,m["position_layout_match"],raw,int(a.baseVertex),binding(vb),length,
+                                                     lambda offset,size:bytes(ctrl.GetBufferData(vb.resourceId,offset,size)))
                 row["status"]="index matches" if row["matches"] else "no exact index match"
                 if row["matches"]:
                     try:
@@ -93,5 +113,6 @@ def main():
     if manifest.get("source")=="synthetic_dx11_lab":
         from validate_lab import validate
         print("Lab validation:",validate(result["report"]))
+    print("B6 exact position draws:",sum(any(m.get("position_evidence",{}).get("status")=="exact position bytes" for m in row.get("matches",[])) for row in rows))
     print("No actor ownership or live binding inferred.")
 main()

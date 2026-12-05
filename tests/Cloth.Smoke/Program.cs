@@ -107,3 +107,15 @@ if(IndexedPositionEvidence.Fingerprint(vertexEvidence,evidenceIndices,0,20,2,2,3
 Reject(()=>IndexedPositionEvidence.Fingerprint(vertexEvidence,new byte[]{3,0},0,20,2,2,3));
 Reject(()=>IndexedPositionEvidence.Fingerprint(vertexEvidence,evidenceIndices,0,20,10,2,3));
 Console.WriteLine("PASS indexed position fingerprint and range checks");
+
+var liftRaw=new byte[100];for(int i=0;i<liftRaw.Length;i++)liftRaw[i]=0xA5;
+void LiftF(int o,float v)=>System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(liftRaw.AsSpan(o,4),v);
+void LiftH(int o,float v)=>System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(liftRaw.AsSpan(o,2),BitConverter.HalfToUInt16Bits((Half)v));
+for(int i=0;i<2;i++){LiftF(i*20,0);LiftF(i*20+4,i);LiftF(i*20+8,0);LiftH(40+i*16,0);LiftH(42+i*16,i);LiftH(44+i*16,0);}
+var lift=StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2),new LiftStream(40,16,0,2,14)},.1f,.2f);
+if(lift.Changed!=2||!lift.Data.AsSpan(20,20).SequenceEqual(liftRaw.AsSpan(20,20))||!lift.Data.AsSpan(56).SequenceEqual(liftRaw.AsSpan(56))||
+   MathF.Abs(MeshGeometry.DecodePositions(lift.Data,0,20,0,2,2)[0].Y-.1f)>1e-6f||
+   MathF.Abs(MeshGeometry.DecodePositions(lift.Data,40,16,0,2,14)[0].Y-.1f)>.001f)throw new Exception("static lift audit");
+if(StaticMeshLift.ValidDisjoint(new[]{new FileStreamRange(0,30),new FileStreamRange(20,10)},100))throw new Exception("overlap accepted");
+Reject(()=>StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2),new LiftStream(20,20,0,2,2)},.1f,.2f));
+Console.WriteLine("PASS static lift float3/half4, protected bytes and overlap guards");

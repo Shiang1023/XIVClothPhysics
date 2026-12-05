@@ -147,3 +147,23 @@ var depth=new[]{0f,0f,0f,1f,1f,1f};
 int hit=TriangleRegions.HitTest(screen,depth,new[]{0,1,2,3,4,5},new Vector2(4,4));
 if(hit!=1)throw new Exception("frontmost triangle picking");
 Console.WriteLine("PASS face adjacency, one-ring growth, shared-boundary protection and frontmost triangle picking");
+
+using(var archiveStream=new MemoryStream()){
+    using(var archiveZip=new System.IO.Compression.ZipArchive(archiveStream,System.IO.Compression.ZipArchiveMode.Create,true)){
+        void AddZip(string name,string content){using var writer=new StreamWriter(archiveZip.CreateEntry(name).Open());writer.Write(content);}
+        AddZip("default_mod.json","{\"Files\":{}}");
+        AddZip("group_001_options.json","{\"Name\":\"Bottom\",\"Options\":[{\"Name\":\"Original\",\"Files\":{}},{\"Name\":\"Test\",\"Files\":{\"chara/equipment/e1234/model/c0201e1234_dwn.mdl\":\"files\\\\skirt.mdl\"}}]}");
+        AddZip("files/skirt.mdl","not a model");
+    }
+    archiveStream.Position=0;
+    using var zip=new System.IO.Compression.ZipArchive(archiveStream,System.IO.Compression.ZipArchiveMode.Read);
+    var choices=LocalModelArchive.Scan(zip);
+    if(choices.Length!=1||choices[0].Option!="Test"||choices[0].Entry!="files/skirt.mdl")throw new Exception("PMP option discovery");
+    Reject(()=>LocalModelArchive.ReadModel(zip,choices[0]));
+}
+var rawWeights=new byte[]{255,0,0,0,0,1,0,0,128,127,0,0,0,1,0,0};
+var influence=VertexWeightEvidence.Summarize(rawWeights,2,0,8,4,8,2);
+if(influence[0].Count!=2||influence[1].Count!=1||Math.Abs(influence[0].Weight+influence[1].Weight-2)>1e-9)throw new Exception("blend weight evidence");
+Reject(()=>VertexWeightEvidence.Summarize(rawWeights,2,0,8,4,8,1));
+Reject(()=>LocalModelArchive.Preflight(new byte[68]));
+Console.WriteLine("PASS local PMP option mappings, MDL preflight and normalized blend weight evidence");

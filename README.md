@@ -1,6 +1,6 @@
 # XIVClothPhysics
 
-**Mesh development branch: V0.5M-B7.2 (0.5.8.0)** — [manual triangle selection](docs/V05MB72-TEST.md). Public release information below remains unchanged.
+**Mesh development branch: V0.5M-B7.3 (0.5.9.0)** — [local model preview](docs/V05MB73-TEST.md). Public release information below remains unchanged.
 
 FFXIV 繁中服 Dalamud API13 衣物物理研究專案。
 

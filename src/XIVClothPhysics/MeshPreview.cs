@@ -29,6 +29,7 @@ public sealed partial class Plugin {
                 .Select(i=>i<file.BoneNameOffsets.Length?MeshClassification.ReadString(file.Strings,file.BoneNameOffsets[i]):"?");
             details.Add("Bone palette (not per-vertex weights): "+string.Join(", ",names));
         }else details.Add("Bone palette: unavailable");
+        details.Add(WeightDetails(file,0,meshId));
         details.Add($"Submeshes: {m.SubMeshCount}");
         for(int i=0;i<m.SubMeshCount&&i<128;i++){
             int idx=m.SubMeshIndex+i;if(idx>=file.Submeshes.Length){details.Add("Invalid submesh range");break;}
@@ -50,7 +51,7 @@ public sealed partial class Plugin {
     static readonly uint[] meshColors=[0xFF69D5A4,0xFFDAAA75,0xFFBFA2F5,0xFF79A8F0,0xFFB7DBE4];
     void LoadMesh(string? selectedPath=null){
         bool explicitChoice=selectedPath!=null;
-        ResetLiftRegions();loadedPath="";loadedAlternative=false;
+        ResetLiftRegions();ResetLocalModel();loadedPath="";loadedAlternative=false;
         if(!explicitChoice){meshCandidates=[];searchedPath=mdlPath.Trim().ToLowerInvariant();}
         meshParts=[];meshSelection=-1;
         try{
@@ -65,6 +66,10 @@ public sealed partial class Plugin {
             }
             var file=data.GetFile<MdlFile>(path);
             if(file==null)throw new ArgumentException("Existing MDL could not be loaded");
+            PopulateMeshPreview(file,path,explicitChoice);
+        }catch(Exception ex){meshStatus=ex.GetType().Name+": "+ex.Message;}
+    }
+    void PopulateMeshPreview(MdlFile file,string path,bool explicitChoice){
             if(file.Data.Length>64*1024*1024||file.FileHeader.LodCount<1||file.Lods.Length<1)throw new ArgumentException("Unsupported MDL size or LOD");
             var lod=file.Lods[0];var h=file.FileHeader;
             var vb=file.Data.AsSpan(checked((int)h.VertexOffset[0]),checked((int)h.VertexBufferSize[0]));
@@ -88,7 +93,6 @@ public sealed partial class Plugin {
             BuildDrawResearch(file);
             PrepareLiftRegions(file);
             meshParts=list.ToArray();loadedPath=path;loadedAlternative=explicitChoice&&path!=searchedPath;meshStatus=$"LOD0 main meshes: {list.Count} | vertices: {vertices} | triangles: {indices/3}";
-        }catch(Exception ex){meshStatus=ex.GetType().Name+": "+ex.Message;}
     }
     void DrawMeshClassification(){
         ImGui.Separator();
@@ -117,8 +121,8 @@ public sealed partial class Plugin {
     }
     void DrawMeshPreview(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.5M-B7.2 原版 Mesh 靜態變形測試","V0.5M-B7.2 static mesh deformation test"));
-        ImGui.TextWrapped(T("唯讀原版 MDL，非目前遊戲渲染網格；未套用動畫、幻化替換 MOD 或材質可見性。","Vanilla MDL only, not live render mesh; no animation, mod replacement or material visibility."));
+        ImGui.TextUnformatted(T("V0.5M-B7.3 本機模型與 Mesh 靜態測試","V0.5M-B7.3 local model and static mesh test"));
+        ImGui.TextWrapped(T("讀取原版或手動匯入的本機 MDL；非即時渲染網格，未套用動畫或材質可見性。","Vanilla or manually imported local MDL; not live render mesh, animation or material visibility."));
         string[] slots=["Head","Top","Hands","Legs","Feet"];
         for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i)&&meshSlot!=i){meshSlot=i;meshParts=[];meshSelection=-1;meshCandidates=[];searchedPath="";loadedPath="";mdlPath="";resourceSample=null;resourceStatus="Slot changed; sample again";prefixStatus="Not compared";}}
         DrawMeshResource();
@@ -130,6 +134,7 @@ public sealed partial class Plugin {
         if(ImGui.InputText("MDL path",ref mdlPath,256)){meshParts=[];meshCandidates=[];searchedPath="";loadedPath="";meshStatus="Path changed; load again";}
         if(ImGui.Button(T("載入原版 Mesh","Load vanilla mesh")))LoadMesh();
         ImGui.SameLine();if(ImGui.Button(T("清除","Clear"))){meshParts=[];meshCandidates=[];searchedPath="";loadedPath="";meshStatus="Cleared";meshSelection=-1;}
+        DrawLocalModel();
         ImGui.TextWrapped(meshStatus);
         if(searchedPath.Length>0)ImGui.TextWrapped("Requested: "+searchedPath);
         if(meshCandidates.Length>0){
@@ -139,7 +144,7 @@ public sealed partial class Plugin {
                 if(ImGui.Button(label+"##candidate"))LoadMesh(candidate);
             }
         }
-        if(loadedPath.Length>0)ImGui.TextWrapped((loadedAlternative?"Alternate preview: ":"Loaded: ")+loadedPath);
+        if(loadedPath.Length>0)ImGui.TextWrapped((loadedLocalModel!=null?"Local source: "+localLabel+" | ":loadedAlternative?"Alternate preview: ":"Vanilla loaded: ")+loadedPath);
         if(meshParts.Length==0)return;
         if(ImGui.RadioButton(T("全部 Mesh","All meshes"),meshSelection==-1))meshSelection=-1;
         foreach(var part in meshParts){if(ImGui.RadioButton($"Mesh {part.Id}: {part.Points.Length} v / {part.Indices.Length/3} tri",meshSelection==part.Id))meshSelection=part.Id;}

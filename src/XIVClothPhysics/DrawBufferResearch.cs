@@ -13,9 +13,9 @@ public sealed partial class Plugin {
             System.IO.Directory.CreateDirectory(folder);
             // No raw model data, native addresses or full local mod file paths.
             var snapshot=resourceSample;
-            var materials=snapshot!=null&&snapshot.Name==loadedPath?snapshot.MaterialSamples.Select(m=>new {index=m.Index,shader=m.Shader.Split('/','\\').Last()}).ToArray():null;
-            var output=new {schema=1,source="vanilla_mdl",model=loadedPath,candidates=captureCandidates,render_shaders=materials};
-            string path=System.IO.Path.Combine(folder,"b6-"+loadedPath.Split('/').Last().Replace(".mdl",".json"));
+            var materials=loadedLocalModel==null&&snapshot!=null&&snapshot.Name==loadedPath?snapshot.MaterialSamples.Select(m=>new {index=m.Index,shader=m.Shader.Split('/','\\').Last()}).ToArray():null;
+            var output=new {schema=1,source=loadedLocalModel!=null?"local_mdl":"vanilla_mdl",model=loadedPath,candidates=captureCandidates,render_shaders=materials};
+            string path=System.IO.Path.Combine(folder,(loadedLocalModel!=null?"b73-local-":"b6-")+loadedPath.Split('/').Last().Replace(".mdl",".json"));
             System.IO.File.WriteAllText(path,System.Text.Json.JsonSerializer.Serialize(output,new System.Text.Json.JsonSerializerOptions{WriteIndented=true}));
             captureExportStatus="Exported: "+path;
         }catch(Exception e){captureExportStatus="Export failed: "+e.Message;}

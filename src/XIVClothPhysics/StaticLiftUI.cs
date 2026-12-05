@@ -67,7 +67,7 @@ public sealed partial class Plugin {
     }
     void DrawStaticLift(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("B7.2 三角面手動選取與靜態上提","B7.2 manual triangle selection and static lift"));
+        ImGui.TextUnformatted(T("B7.3 Mesh 一鍵選取與靜態上提","B7.3 whole mesh selection and static lift"));
         if(loadedPath.Length==0){ImGui.TextUnformatted(T("先讀取實際渲染資源，再預覽該資源的原版 MDL。","Inspect a render resource, then preview its named vanilla MDL."));return;}
         ImGui.TextWrapped(T("逐 Mesh / LOD 選取。材質只作提示；皮膚 Mesh 鎖定。選取模式下左鍵點面加入，切換擦除模式後左鍵點面移除；擴張每次只增加一圈共邊且法線角度符合門檻的面。","Select per mesh and LOD. Material is a hint; body meshes stay locked. Left-click to add faces; switch to erase mode and left-click to remove. Grow adds one edge-adjacent ring within the normal-angle threshold."));
         if(liftLods.Length==0){ImGui.TextWrapped(liftStatus);return;}
@@ -88,6 +88,8 @@ public sealed partial class Plugin {
         if(current.Role==MeshRole.Body||current.Role==MeshRole.Rigid)
             ImGui.TextWrapped(T("此 Mesh 依材質規則鎖定，不能匯出變形。","This mesh is locked by material classification and cannot be exported."));
         else if(!current.CanSelect)ImGui.TextWrapped(T("先確認此未知材質不是皮膚，再允許手動選取。","Confirm this unknown material is not skin before enabling selection."));
+        if(ImGui.Button(T("選取整個目前 Mesh","Select entire current mesh"))&&current.Role==MeshRole.EquipmentCandidate){Array.Fill(current.SelectedFaces,true);liftConsent=false;liftSeed=-1;}
+        ImGui.TextWrapped(T("一鍵選取只允許裝備材質候選；請確認這個 Mesh 全部是布料。","Whole mesh selection only for equipment-material candidates; review all geometry."));
         if(ImGui.RadioButton(T("選取面","Paint add"),!liftErase))liftErase=false;ImGui.SameLine();if(ImGui.RadioButton(T("擦除面","Paint erase"),liftErase))liftErase=true;
         if(ImGui.Button(T("清除目前 Mesh 選面","Clear this mesh"))) {Array.Clear(current.SelectedFaces);liftSeed=-1;liftConsent=false;}
         ImGui.SameLine();if(ImGui.Button(T("擴張一圈","Grow one ring"))&&current.CanSelect){current.SelectedFaces=TriangleRegions.GrowOneRing(current.SelectedFaces,current.Neighbors,current.Normals,liftAngle);liftConsent=false;}
@@ -130,15 +132,17 @@ public sealed partial class Plugin {
         ImGui.TextWrapped($"Current mesh: {current.SelectedFaceCount} faces | interior movable vertices: {movable} | shared boundary vertices locked: {boundary}");
         ImGui.TextWrapped(T("綠色=選取面及上提預覽，灰色=保護；共享邊界頂點固定。大網格可能抽樣繪製，但點選會檢查完整三角面。","Green=selected faces and lift preview; gray=protected. Shared boundary vertices stay fixed. Large meshes may be draw-sampled; picking checks all faces."));
         ImGui.Checkbox(T("確認只選目標布料，沒有皮膚／安全褲／襪子","Confirm only target cloth; no skin/shorts/stockings"),ref liftConsent);
-        bool ready=selectedFaces>0&&liftConsent;
-        if(ImGui.Button(T("產生 B7.2 手動面遮罩測試 MOD","Export B7.2 manual face-mask test mod"))){
-            if(ready){liftConsent=false;ExportStaticLift();}else liftStatus="Select faces and confirm the target cloth only";
+        if(loadedLocalModel!=null)ImGui.TextWrapped(T("本機 MOD 來源目前只開放預覽；尚未確認實際 Penumbra 資源完全相同，不可匯出覆蓋檔。","Imported MOD models are preview-only until live source identity is verified; static replacement export is disabled."));
+        bool ready=selectedFaces>0&&liftConsent&&loadedLocalModel==null;
+        if(ImGui.Button(T("產生原版面遮罩測試 MOD","Export vanilla face-mask test mod"))){
+            if(ready){liftConsent=false;ExportStaticLift();}else liftStatus=loadedLocalModel!=null?"Local MOD preview only; export disabled":"Select faces and confirm the target cloth only";
         }
         ImGui.TextWrapped(liftStatus);
     }
     void ExportStaticLift(){
         liftStatus="Export failed";
         try{
+            if(loadedLocalModel!=null)throw new InvalidOperationException("Imported local model export is disabled");
             if(loadedPath.Length==0||!client.IsLoggedIn||objects.LocalPlayer is not {} player)throw new InvalidOperationException("Load a vanilla equipment MDL first");
             var live=SkeletonProbe.SampleMeshResource(player.Address,meshSlot,out var sampleStatus);
             resourceSample=live;

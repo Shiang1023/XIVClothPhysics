@@ -7,8 +7,7 @@ public sealed partial class Plugin {
     LocalMdlChoice[] localChoices=[];
     MdlFile? loadedLocalModel;
     string localArchiveSnapshot="";
-    bool localSourceConsent;
-    void ResetLocalModel(){loadedLocalModel=null;localLabel="";localSourceConsent=false;}
+    void ResetLocalModel(){loadedLocalModel=null;localLabel="";}
     static string LocalInput(string value)=>Environment.ExpandEnvironmentVariables(value.Trim().Trim('"'));
     static FileStream OpenLocalArchive(string path){
         var f=new FileInfo(path);

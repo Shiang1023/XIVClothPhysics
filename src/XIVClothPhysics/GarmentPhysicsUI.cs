@@ -22,9 +22,10 @@ public sealed partial class Plugin {
     double garmentNextBoneSample;
     bool garmentBoneCollision,garmentShowCapsules=true;
     float garmentThigh=.075f,garmentCalf=.052f,garmentPelvis=.085f,garmentColliderOffset,garmentFriction=.15f,garmentSelfGap=.004f;
-    string garmentCollisionStatus="Collision disabled";
+    string garmentCollisionStatus="Collision disabled",garmentLegLengths="No leg sample";
     Vector3 garmentLo,garmentHi;
     bool BuildGarmentColliders(float phase){
+        garmentLegLengths="No leg sample";
         if(!garmentSettings.Body){garmentLocalCapsules=[];garmentCollisionStatus="Body collision disabled";return true;}
         if(!garmentBoneCollision){
             garmentLocalCapsules=GarmentLegProxy.Synthetic(garmentLo,garmentHi,phase,garmentThigh,garmentCalf,garmentPelvis,garmentColliderOffset);
@@ -40,13 +41,18 @@ public sealed partial class Plugin {
                 if(i<0)throw new ArgumentException("Missing leg bone: "+name);
                 return garmentBoneProbe.Items[i].Position;
             }
-            garmentLocalCapsules=GarmentLegProxy.FromBones(Find("j_asi_a_l"),Find("j_asi_a_r"),Find("j_asi_b_l"),Find("j_asi_b_r"),Find("j_asi_c_l"),Find("j_asi_c_r"),
+            var al=Find("j_asi_a_l");var ar=Find("j_asi_a_r");
+            var bl=Find("j_asi_b_l");var br=Find("j_asi_b_r");
+            var cl=Find("j_asi_c_l");var cr=Find("j_asi_c_r");
+            var dl=Find("j_asi_d_l");var dr=Find("j_asi_d_r");
+            garmentLegLengths=$"Leg lengths (m): L a-b {Vector3.Distance(al,bl):F3}, b-c {Vector3.Distance(bl,cl):F3}, c-d {Vector3.Distance(cl,dl):F3} | R a-b {Vector3.Distance(ar,br):F3}, b-c {Vector3.Distance(br,cr):F3}, c-d {Vector3.Distance(cr,dr):F3}";
+            garmentLocalCapsules=GarmentLegProxy.FromDoubleKnees(al,ar,bl,br,cl,cr,dl,dr,
                 garmentLo,garmentHi,garmentThigh,garmentCalf,garmentPelvis,garmentColliderOffset);
             garmentCollisionStatus="Sampled model-space leg bones (~10 Hz), approximate alignment";return true;
         }catch(Exception ex){garmentLocalCapsules=[];garmentCollisionStatus="Bone collision paused: "+ex.Message;return false;}
     }
     void ResetGarmentPreview(){
-        garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentNextBoneSample=0;
+        garmentLegLengths="No leg sample";garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentNextBoneSample=0;
         garment=null;garmentSource=null;garmentFaces=[];garmentRun=false;garmentHaveRoot=false;garmentAccum=0;garmentTime=0;garmentMs=0;
         garmentStatus="Select a cloth mesh and initialize";
     }
@@ -147,6 +153,7 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("接觸摩擦（近似）","Contact friction (approximate)"),ref garmentFriction,0,1);
             StepGarment();
             ImGui.TextWrapped(garmentCollisionStatus);
+            if(garmentBoneCollision&&garmentSettings.Body)ImGui.TextWrapped(garmentLegLengths);
             ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | body projections {g.BodyContacts} | self projections {g.SelfContacts} | residual movable penetration {g.MaxBodyPenetration*1000:F2} mm");
             ImGui.TextWrapped($"Mesh {current.MeshId} | render vertices {current.Points.Length} | particles {g.P.Length} | pinned {g.PinnedCount} | movable {g.P.Length-g.PinnedCount}");
             ImGui.TextWrapped($"Stretch {g.StretchCount} | Bend {g.BendCount} | protected unanchored islands {g.OrphanComponents}");

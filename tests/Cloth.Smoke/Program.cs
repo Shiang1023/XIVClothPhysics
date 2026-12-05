@@ -246,3 +246,19 @@ for(int k=0;k<120;k++){
 }
 if(projectedContacts==0)throw new Exception("no body projections observed");
 Console.WriteLine("PASS garment moving capsule contacts, residual, pin protection, self-contact exclusions and approximate friction");
+
+var doubleKneeProxy=GarmentLegProxy.FromDoubleKnees(
+    new(-.08f,.65f,0),new(.08f,.65f,0),
+    new(-.08f,.32f,0),new(.08f,.32f,0),
+    new(-.08f,.28f,0),new(.08f,.28f,0),
+    new(-.08f,0,0),new(.08f,0,0),
+    new(-.2f,.35f,-.1f),new(.2f,.70f,.1f),.07f,.05f,.08f,0);
+if(doubleKneeProxy.Length!=5||Vector3.Distance(doubleKneeProxy[1].B,new(-.08f,.30f,0))>1e-6f||
+   Vector3.Distance(doubleKneeProxy[3].B,new(-.08f,0,0))>1e-6f)throw new Exception("double knee proxy endpoints");
+Reject(()=>GarmentLegProxy.FromDoubleKnees(
+    new(-.08f,.65f,0),new(.08f,.65f,0),
+    new(-.08f,.32f,0),new(.08f,.32f,0),
+    new(-.08f,.28f,0),new(.08f,.28f,0),
+    new(-.08f,.27f,0),new(.08f,.27f,0),
+    new(-.2f,.35f,-.1f),new(.2f,.70f,.1f),.07f,.05f,.08f,0));
+Console.WriteLine("PASS double-knee mapping with short b-c segment, actual d endpoint and invalid calf guard");

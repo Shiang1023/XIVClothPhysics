@@ -221,3 +221,28 @@ if(!protectedGarment.IsPinned(3)||!protectedGarment.IsPinned(6))throw new Except
 Reject(()=>new GarmentXpbd(garmentPoints,garmentIndices,new bool[garmentPoints.Length],.2f));
 Reject(()=>new GarmentXpbd(garmentPoints,new[]{0,1,999},garmentMask,.2f));
 Console.WriteLine($"PASS indexed garment XPBD: seam mapping, pins, protected disconnected components, zero gravity, moving root and bounded stretch ({maxGarmentMotion:F3} m)");
+
+var contactP=new Vector3[]{new(0,0,0),new(.001f,0,0),new(.001f,0,0)};
+var contactRest=new Vector3[]{new(-.1f,0,0),new(.1f,0,0),new(.2f,0,0)};
+var contactSolver=new GarmentContacts(new[]{(0,2),(1,2)});
+if(contactSolver.SelfProject(contactP,contactRest,new[]{0f,1f,0f},.004f)!=1||MathF.Abs(contactP[1].X-.004f)>1e-6f||contactP[0]!=Vector3.Zero||contactP[2].X!=.001f)throw new Exception("self collision or protected neighbor");
+var contactFriction=GarmentContacts.Friction(new Vector3(1,-1,0),Vector3.UnitY,.5f);
+if(Vector3.Distance(contactFriction,new Vector3(.5f,0,0))>1e-6f)throw new Exception("contact friction");
+var testProxy=GarmentLegProxy.Synthetic(new(-.2f,0,-.1f),new(.2f,.3f,.1f),.2f,.07f,.05f,.08f,0);
+if(testProxy.Length!=5||testProxy.Any(c=>c.Radius<=0))throw new Exception("synthetic leg proxy");
+var boneProxy=GarmentLegProxy.FromBones(new(-.08f,.3f,0),new(.08f,.3f,0),new(-.08f,0,0),new(.08f,0,0),new(-.08f,-.3f,0),new(.08f,-.3f,0),new(-.2f,0,-.1f),new(.2f,.3f,.1f),.07f,.05f,.08f,0);
+if(boneProxy.Length!=5)throw new Exception("bone capsule layout");
+Reject(()=>GarmentLegProxy.FromBones(Vector3.Zero,Vector3.Zero,Vector3.Zero,Vector3.Zero,Vector3.Zero,Vector3.Zero,Vector3.Zero,Vector3.One,.07f,.05f,.08f,0));
+var collisionMask=Enumerable.Repeat(true,garmentPoints.Length).ToArray();
+var collisionGarment=new GarmentXpbd(garmentPoints,garmentIndices,collisionMask,.2f);
+var collisionSettings=new ClothSettings{Gravity=0,Body=true,Self=true,Stretch=.8f,Bend=.4f,Iterations=10};
+int projectedContacts=0;
+for(int k=0;k<120;k++){
+    var movingCap=new BodyCapsule(new(-.1f,.03f,.02f+.004f*MathF.Sin(k*dt*5)),new(.1f,.03f,.02f+.004f*MathF.Sin(k*dt*5)),.035f);
+    collisionGarment.Step(dt,collisionSettings,Vector3.Zero,Quaternion.Identity,new[]{movingCap},.15f,.004f);
+    projectedContacts+=collisionGarment.BodyContacts;
+    if(collisionGarment.MaxBodyPenetration>1e-5f||collisionGarment.MaxStretchRatio>2)throw new Exception("capsule residual or unstable stretch");
+    for(int j=0;j<garmentPoints.Length;j++)if(collisionGarment.IsPinned(j)&&Vector3.Distance(collisionGarment.LocalVertex(j),garmentPoints[j])>1e-6f)throw new Exception("contact changed fixed vertex");
+}
+if(projectedContacts==0)throw new Exception("no body projections observed");
+Console.WriteLine("PASS garment moving capsule contacts, residual, pin protection, self-contact exclusions and approximate friction");

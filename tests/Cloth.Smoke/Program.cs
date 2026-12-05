@@ -369,3 +369,27 @@ skinGarment.Reset(Vector3.Zero,Quaternion.Identity,skinTargets);
 skinGarment.Step(dt,new ClothSettings{Gravity=0,Body=false,Self=false},Vector3.Zero,Quaternion.Identity,null,.15f,.004f,stab,skinTargets);
 for(int i=0;i<skinGarment.P.Length;i++)if(skinGarment.W[i]==0&&Vector3.Distance(skinGarment.P[i],skinTargets[i])>1e-6f)throw new Exception("dynamic skin pin drift");
 Console.WriteLine("PASS candidate inverse bind LBS, weight decode, missing bone/hierarchy guards, seam merge and dynamic pins");
+
+var animationGuide=new GarmentAnimationGuide();
+if(MathF.Abs(GarmentAnimationGuide.Length(1,3,.5f,.8f,1.25f)-1.125f)>1e-6f||
+   animationGuide.CarryDelta(Vector3.Zero,Vector3.One).Length()>.03501f)throw new Exception("animation guide bounds");
+var guideBase=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var guideSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var guideSettings=new ClothSettings{Gravity=0,Body=false,Self=false,Stretch=.95f,Bend=.8f,Iterations=12,Damping=5,Inertia=.3f};
+for(int k=0;k<240;k++){
+    float phase=Math.Min(1,k/120f);
+    var targetGuide=guideSim.Rest.Select(v=>v+new Vector3(0,0,Math.Clamp((.3f-v.Y)/.3f,0,1)*.06f*phase)).ToArray();
+    guideBase.Step(dt,guideSettings,Vector3.Zero,Quaternion.Identity,null,.15f,.004f,null,targetGuide);
+    guideSim.Step(dt,guideSettings,Vector3.Zero,Quaternion.Identity,null,.15f,.004f,null,targetGuide,animationGuide);
+    for(int j=0;j<guideSim.P.Length;j++)if(guideSim.W[j]==0&&Vector3.Distance(guideSim.P[j],targetGuide[j])>1e-6f)throw new Exception("guided pin drift");
+}
+if(guideSim.MaxGuideError>=guideBase.MaxGuideError||!float.IsFinite(guideSim.MaxAnimatedEdgeRatio)||guideSim.MaxStretchRatio>1.5f)throw new Exception("guided target tracking");
+var contactGuide=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var contactGuideTargets=(Vector3[])contactGuide.Rest.Clone();
+var guideCapsule=new BodyCapsule(new(-.1f,.03f,.02f),new(.1f,.03f,.02f),.035f);
+var guideContactSettings=new ClothSettings{Gravity=0,Body=true,Self=false,Iterations=10};
+for(int k=0;k<60;k++){
+    contactGuide.Step(dt,guideContactSettings,Vector3.Zero,Quaternion.Identity,new[]{guideCapsule},.15f,.004f,null,contactGuideTargets,animationGuide);
+    if(contactGuide.MaxBodyPenetration>1e-5f)throw new Exception("guide bypassed final capsule contact");
+}
+Console.WriteLine($"PASS animation guide, animated constraint bounds, moving target pins and final capsule priority ({guideBase.MaxGuideError:F3} -> {guideSim.MaxGuideError:F3} m)");

@@ -17,6 +17,9 @@ namespace XIVClothPhysics;
 // ReadProcessMemory copies bounded snapshots of this process; it cannot guarantee a coherent animation frame.
 internal sealed unsafe partial class SkeletonProbe {
     internal readonly record struct Bone(string Name,int Parent,Vector3 Position,Quaternion Rotation);
+    public GarmentSkinning.BonePose[] SkinReference {get;private set;}=[];
+    public GarmentSkinning.BonePose[] SkinCurrent {get;private set;}=[];
+    public string SkinStatus {get;private set;}="Not sampled";
     public Bone[] Items {get;private set;}=Array.Empty<Bone>();
     public string Status {get;private set;}="Not sampled";
     public int PoseIndex {get;private set;}=-1;
@@ -43,7 +46,7 @@ internal sealed unsafe partial class SkeletonProbe {
         var span=new ReadOnlySpan<byte>(bytes,96);int end=span.IndexOf((byte)0);
         if(end<1)return false;name=Encoding.UTF8.GetString(span[..end]);return true;
     }
-    public void Clear(string status="Not sampled"){Items=Array.Empty<Bone>();Status=status;PoseIndex=-1;Space="None";ElapsedMs=0;}
+    public void Clear(string status="Not sampled"){Items=Array.Empty<Bone>();SkinReference=[];SkinCurrent=[];SkinStatus="Not sampled";Status=status;PoseIndex=-1;Space="None";ElapsedMs=0;}
     static bool Finite(Vector3 p)=>float.IsFinite(p.X)&&float.IsFinite(p.Y)&&float.IsFinite(p.Z);
     // Snapshot just the base-partial pose addresses for matching native callbacks.
     internal static nint[] BasePoseAddresses(nint player){
@@ -56,7 +59,7 @@ internal sealed unsafe partial class SkeletonProbe {
         for(int i=0;i<4;i++){nint p=(nint)partial.GetHavokPose(i);if(p!=0)result.Add(p);}
         return result.ToArray();
     }
-    public void Sample(nint player,nint expectedPose=0,bool allowLocal=false){
+    public void Sample(nint player,nint expectedPose=0,bool allowLocal=false,bool includeSkin=false){
         var start=Stopwatch.GetTimestamp();Clear("No synchronized base pose");
         try{
             if(typeof(IDalamudPlugin).Assembly.GetName().Version?.ToString()!="13.0.0.16"){Clear("Unsupported Dalamud assembly; probe stopped");return;}
@@ -98,6 +101,26 @@ internal sealed unsafe partial class SkeletonProbe {
                 if(!Read<GameObject>(player,out var after)||after.DrawObject!=obj.DrawObject||
                    !Read<CharacterBase>((nint)after.DrawObject,out var chAfter)||chAfter.Skeleton!=character.Skeleton||
                    !Read<hkaPose>(address,out var poseAfter)||(local?poseAfter.LocalInSync:poseAfter.ModelInSync)==0||poseAfter.Skeleton!=pose.Skeleton||(local?poseAfter.LocalPose.Data:poseAfter.ModelPose.Data)!=buffer.Data){failures.Add($"P{p}: identity/sync changed during read");continue;}
+                if(includeSkin&&!local){
+                    try{
+                        if(rig.ReferencePose.Length!=count||rig.ReferencePose.Capacity<count||
+                           !ArrayRead<hkQsTransformf>((nint)rig.ReferencePose.Data,count,out var reference))
+                            throw new ArgumentException("ReferencePose missing or size mismatch");
+                        GarmentSkinning.BonePose Convert(int i,hkQsTransformf t){
+                            var pos=new Vector3(t.Translation.X,t.Translation.Y,t.Translation.Z);
+                            var rot=new Quaternion(t.Rotation.X,t.Rotation.Y,t.Rotation.Z,t.Rotation.W);
+                            var scale=new Vector3(t.Scale.X,t.Scale.Y,t.Scale.Z);
+                            if(!float.IsFinite(rot.LengthSquared())||rot.LengthSquared()<.25f||rot.LengthSquared()>4)throw new ArgumentException("Invalid reference rotation");
+                            return new(output[i].Name,parents[i],pos,Quaternion.Normalize(rot),scale);
+                        }
+                        var refs=new GarmentSkinning.BonePose[count];var current=new GarmentSkinning.BonePose[count];
+                        for(int i=0;i<count;i++){refs[i]=Convert(i,reference[i]);current[i]=Convert(i,transforms[i]);}
+                        if(!Read<hkaSkeleton>((nint)pose.Skeleton,out var rigAfter)||rigAfter.ReferencePose.Data!=rig.ReferencePose.Data||
+                           !Read<hkaPose>(address,out var skinAfter)||skinAfter.Skeleton!=pose.Skeleton||skinAfter.ModelInSync==0||skinAfter.ModelPose.Data!=buffer.Data)
+                            throw new ArgumentException("Skin snapshot identity changed");
+                        SkinReference=refs;SkinCurrent=current;SkinStatus="Reference-local and current-model transforms sampled";
+                    }catch(Exception ex){SkinReference=[];SkinCurrent=[];SkinStatus=ex.Message;}
+                }
                 Items=output;PoseIndex=p;Space=local?"Local":"Model";Status=$"Synchronized base {Space} snapshot (model={pose.ModelInSync}, local={pose.LocalInSync})";return;
             }
             Status=failures.Count==0?"Expected pose not in current base partial":string.Join(" | ",failures);

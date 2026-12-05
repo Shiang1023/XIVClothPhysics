@@ -347,3 +347,25 @@ for(int k=0;k<360;k++){
     for(int j=0;j<garmentPoints.Length;j++)if(stableGarment.IsPinned(j)&&Vector3.Distance(stableGarment.LocalVertex(j),garmentPoints[j])>1e-5f)throw new Exception("stabilized pin drift");
 }
 Console.WriteLine("PASS bounded pose inertia, GPose standing reference and stabilized rotating garment");
+
+var skinRef=new GarmentSkinning.BonePose[]{
+    new("root",-1,new(1,0,0),Quaternion.Identity,Vector3.One),
+    new("child",0,new(0,1,0),Quaternion.Identity,Vector3.One)};
+var skinPose=new GarmentSkinning.BonePose[]{
+    new("root",-1,new(1,0,0),Quaternion.Identity,Vector3.One),
+    new("child",0,new(1,1,0),Quaternion.CreateFromAxisAngle(Vector3.UnitZ,MathF.PI/2),Vector3.One)};
+var skinWeights=GarmentSkinning.Decode(new byte[]{128,127,0,0,0,1,0,0},1,0,8,4,8,2);
+var skinOut=GarmentSkinning.Skin(new[]{new Vector3(1,2,0)},skinWeights,new[]{"root","child"},skinRef,skinPose);
+// Root leaves vertex at (1,2,0), child rotates about (1,1,0) to (0,1,0).
+var expectedSkin=new Vector3(128f/255,1+128f/255,0);
+if(Vector3.Distance(skinOut[0],expectedSkin)>1e-5f)throw new Exception("inverse bind or blend order");
+Reject(()=>GarmentSkinning.Skin(new[]{Vector3.Zero},skinWeights,new[]{"root","missing"},skinRef,skinPose));
+Reject(()=>GarmentSkinning.BindModel(new[]{new GarmentSkinning.BonePose("cycle",0,Vector3.Zero,Quaternion.Identity,Vector3.One)}));
+var skinMerge=GarmentSkinning.MergeParticles(new[]{Vector3.Zero,new Vector3(.01f,0,0)},new[]{0,0},1,out float skinSeam);
+if(MathF.Abs(skinMerge[0].X-.005f)>1e-6f||MathF.Abs(skinSeam-.01f)>1e-6f)throw new Exception("skin seam merge");
+var skinGarment=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var skinTargets=skinGarment.Rest.Select(p=>p+new Vector3(.02f,0,0)).ToArray();
+skinGarment.Reset(Vector3.Zero,Quaternion.Identity,skinTargets);
+skinGarment.Step(dt,new ClothSettings{Gravity=0,Body=false,Self=false},Vector3.Zero,Quaternion.Identity,null,.15f,.004f,stab,skinTargets);
+for(int i=0;i<skinGarment.P.Length;i++)if(skinGarment.W[i]==0&&Vector3.Distance(skinGarment.P[i],skinTargets[i])>1e-6f)throw new Exception("dynamic skin pin drift");
+Console.WriteLine("PASS candidate inverse bind LBS, weight decode, missing bone/hierarchy guards, seam merge and dynamic pins");

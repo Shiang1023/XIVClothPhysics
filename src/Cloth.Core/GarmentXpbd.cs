@@ -71,17 +71,20 @@ public sealed class GarmentXpbd {
         contacts=new GarmentContacts(opposite.Keys.Concat(bends));contactNormals=new Vector3[P.Length];
         Reset(Vector3.Zero,Quaternion.Identity);
     }
-    public void Reset(Vector3 o,Quaternion q){
+    public void Reset(Vector3 o,Quaternion q,Vector3[]? targets=null){
+        ValidateTargets(targets);
         frameOrigin=o;frameRotation=q;
-        for(int i=0;i<P.Length;i++){P[i]=Prev[i]=Cloth.World(Rest[i],o,q);V[i]=Vector3.Zero;}
+        for(int i=0;i<P.Length;i++){P[i]=Prev[i]=Cloth.World(targets?[i]??Rest[i],o,q);V[i]=Vector3.Zero;}
         MaxDisplacement=0;MaxStretchRatio=1;BodyContacts=SelfContacts=0;MaxBodyPenetration=0;
     }
+    void ValidateTargets(Vector3[]? targets){if(targets!=null&&(targets.Length!=Rest.Length||targets.Any(p=>!Finite(p)||p.LengthSquared()>10000)))throw new ArgumentException("Invalid skin targets");}
     void Solve(Cloth.Constraint c,float alpha){
         float wa=W[c.A],wb=W[c.B];var delta=P[c.A]-P[c.B];float d=delta.Length();if(d<1e-9f)return;
         float dl=(-(d-c.L)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null){
+        ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();
         if(!float.IsFinite(friction)||friction<0||friction>1)throw new ArgumentException("Invalid friction");
@@ -93,7 +96,7 @@ public sealed class GarmentXpbd {
         float carry=1-s.Inertia,damp=MathF.Exp(-s.Damping*dt);
         var dq=q*Quaternion.Conjugate(frameRotation);
         for(int i=0;i<P.Length;i++){
-            if(W[i]==0){Prev[i]=P[i];P[i]=Cloth.World(Rest[i],o,q);V[i]=Vector3.Zero;continue;}
+            if(W[i]==0){Prev[i]=P[i];P[i]=Cloth.World(targets?[i]??Rest[i],o,q);V[i]=Vector3.Zero;continue;}
             if(stability!=null){
                 P[i]=stability.Carry(P[i],frameOrigin,o,dq,s.Inertia,dt);
                 V[i]=Vector3.Transform(V[i],dq);
@@ -103,7 +106,7 @@ public sealed class GarmentXpbd {
                 V[i]=Vector3.Lerp(V[i],Vector3.Transform(V[i],dq),carry);
             }
             Prev[i]=P[i];V[i]*=damp;P[i]+=V[i]*dt;P[i].Y-=s.Gravity*dt*dt;
-            if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(Rest[i],o,q),q,dt);
+            if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(targets?[i]??Rest[i],o,q),q,dt);
         }
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
@@ -121,7 +124,7 @@ public sealed class GarmentXpbd {
             if(W[i]>0){V[i]=(P[i]-Prev[i])/dt;if(contactNormals[i].LengthSquared()>1e-12f)V[i]=GarmentContacts.Friction(V[i]-rootVelocity,contactNormals[i],friction)+rootVelocity;float speed=V[i].Length();if(speed>3)V[i]*=3/speed;
                 if(s.Body&&capsules!=null)foreach(var c in capsules)MaxBodyPenetration=Math.Max(MaxBodyPenetration,GarmentContacts.Penetration(P[i],c,s.Gap));}
             if(!Finite(P[i])||!Finite(V[i]))throw new InvalidOperationException("Nonfinite garment simulation");
-            MaxDisplacement=Math.Max(MaxDisplacement,Vector3.Distance(P[i],Cloth.World(Rest[i],o,q)));
+            MaxDisplacement=Math.Max(MaxDisplacement,Vector3.Distance(P[i],Cloth.World(targets?[i]??Rest[i],o,q)));
         }
         foreach(var c in stretch)MaxStretchRatio=Math.Max(MaxStretchRatio,Vector3.Distance(P[c.A],P[c.B])/c.L);
         if(MaxDisplacement>.75f||!float.IsFinite(MaxStretchRatio)||MaxStretchRatio>8)throw new InvalidOperationException("Garment stability limit reached");

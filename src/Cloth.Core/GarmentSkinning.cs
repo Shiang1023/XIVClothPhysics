@@ -1,0 +1,88 @@
+using System.Numerics;
+namespace XIVClothPhysics;
+
+// CPU diagnostic LBS: Havok reference-local hierarchy -> model-space inverse bind
+// candidate. Not proof of equivalence to the game's render skinning matrices.
+public static class GarmentSkinning {
+    public readonly record struct BonePose(string Name,int Parent,Vector3 Position,Quaternion Rotation,Vector3 Scale);
+    public readonly record struct Influence(int Bone,float Weight);
+    static bool Finite(Vector3 v)=>float.IsFinite(v.LengthSquared());
+    public static Influence[][] Decode(ReadOnlySpan<byte> vb,int count,long wo,int ws,long io,int ins,int paletteCount){
+        if(count<1||count>GarmentXpbd.MaxNodes||paletteCount<1||paletteCount>256||wo<0||io<0||ws<4||ins<4||
+           wo>vb.Length||io>vb.Length||wo+(long)(count-1)*ws+4>vb.Length||io+(long)(count-1)*ins+4>vb.Length)
+            throw new ArgumentException("Invalid skin weight range");
+        var result=new Influence[count][];
+        for(int i=0;i<count;i++){
+            int w=checked((int)(wo+(long)i*ws)),j=checked((int)(io+(long)i*ins));int sum=0;
+            var map=new Dictionary<int,int>();
+            for(int k=0;k<4;k++){
+                int weight=vb[w+k],bone=vb[j+k];sum+=weight;if(weight==0)continue;
+                if(bone>=paletteCount)throw new ArgumentException("Skin palette index out of range");
+                map[bone]=map.GetValueOrDefault(bone)+weight;
+            }
+            if(sum<253||sum>257)throw new ArgumentException("Invalid normalized skin weight sum");
+            result[i]=map.Select(x=>new Influence(x.Key,(float)x.Value/sum)).ToArray();
+        }
+        return result;
+    }
+    static Matrix4x4 Matrix(BonePose b,bool reference){
+        float q=b.Rotation.LengthSquared();
+        if(!Finite(b.Position)||b.Position.LengthSquared()>10000||!Finite(b.Scale)||
+           b.Scale.X<.05f||b.Scale.Y<.05f||b.Scale.Z<.05f||b.Scale.X>10||b.Scale.Y>10||b.Scale.Z>10||
+           !float.IsFinite(q)||q<.98f||q>1.02f)throw new ArgumentException("Invalid skin transform: "+b.Name);
+        if(reference&&(MathF.Abs(b.Scale.X-b.Scale.Y)>.001f||MathF.Abs(b.Scale.X-b.Scale.Z)>.001f))
+            throw new ArgumentException("Nonuniform reference scale not supported: "+b.Name);
+        return Matrix4x4.CreateScale(b.Scale)*Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(b.Rotation))*Matrix4x4.CreateTranslation(b.Position);
+    }
+    public static Matrix4x4[] BindModel(BonePose[] reference){
+        if(reference.Length<1||reference.Length>1024)throw new ArgumentException("Invalid reference bone count");
+        var result=new Matrix4x4[reference.Length];var state=new byte[reference.Length];
+        Matrix4x4 Visit(int i){
+            if(i<0||i>=reference.Length||state[i]==1)throw new ArgumentException("Invalid/cyclic reference hierarchy");
+            if(state[i]==2)return result[i];
+            state[i]=1;var b=reference[i];if(b.Parent< -1)throw new ArgumentException("Invalid parent");
+            var m=Matrix(b,true);if(b.Parent>=0)m*=Visit(b.Parent);
+            result[i]=m;state[i]=2;return m;
+        }
+        for(int i=0;i<reference.Length;i++)Visit(i);
+        return result;
+    }
+    public static Vector3[] Skin(Vector3[] points,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current){
+        if(points.Length!=weights.Length||reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin input mismatch");
+        var bind=BindModel(reference);
+        var names=new Dictionary<string,int>(StringComparer.Ordinal);
+        for(int i=0;i<reference.Length;i++){
+            if(reference[i].Name!=current[i].Name||reference[i].Parent!=current[i].Parent)throw new ArgumentException("Skin rig identity mismatch");
+            if(!names.TryAdd(reference[i].Name,i))throw new ArgumentException("Duplicate rig bone: "+reference[i].Name);
+        }
+        var used=weights.SelectMany(x=>x).Select(x=>x.Bone).Distinct().ToArray();
+        var matrices=new Matrix4x4[palette.Length];
+        foreach(int k in used){
+            if(k<0||k>=palette.Length||!names.TryGetValue(palette[k],out int i))throw new ArgumentException("Missing weighted bone: "+(k>=0&&k<palette.Length?palette[k]:k.ToString()));
+            if(!Matrix4x4.Invert(bind[i],out var inverse))throw new ArgumentException("Singular bind bone: "+palette[k]);
+            matrices[k]=inverse*Matrix(current[i],false);
+        }
+        var output=new Vector3[points.Length];
+        for(int i=0;i<output.Length;i++){
+            float sum=0;var p=Vector3.Zero;
+            foreach(var w in weights[i]){
+                if(!float.IsFinite(w.Weight)||w.Weight<=0)throw new ArgumentException("Invalid influence");
+                p+=Vector3.Transform(points[i],matrices[w.Bone])*w.Weight;sum+=w.Weight;
+            }
+            if(MathF.Abs(sum-1)>.001f||!Finite(p)||p.LengthSquared()>10000)throw new ArgumentException("Invalid skinned vertex");
+            output[i]=p;
+        }
+        return output;
+    }
+    public static Vector3[] MergeParticles(Vector3[] vertices,int[] map,int count,out float maxSeam){
+        if(vertices.Length!=map.Length||count<1||count>GarmentXpbd.MaxNodes)throw new ArgumentException("Skin particle map mismatch");
+        var result=new Vector3[count];var n=new int[count];var first=new Vector3[count];maxSeam=0;
+        for(int i=0;i<map.Length;i++){
+            int k=map[i];if(k<0||k>=count||!Finite(vertices[i]))throw new ArgumentException("Invalid skin particle");
+            if(n[k]==0)first[k]=vertices[i];else maxSeam=Math.Max(maxSeam,Vector3.Distance(first[k],vertices[i]));
+            result[k]+=vertices[i];n[k]++;
+        }
+        for(int i=0;i<count;i++){if(n[i]==0)throw new ArgumentException("Unmapped particle");result[i]/=n[i];}
+        return result;
+    }
+}

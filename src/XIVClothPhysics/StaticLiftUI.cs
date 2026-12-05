@@ -16,6 +16,9 @@ public sealed partial class Plugin {
         public Vector3[] Normals=TriangleRegions.FaceNormals(points,indices);
         public MeshRole Role=MeshClassification.Suggest(material);
         public bool AllowUnknown;
+        public string[] SkinPalette=[];
+        public GarmentSkinning.Influence[][] SkinWeights=[];
+        public string SkinStatus="Not supported for this mesh";
         public bool CanSelect=>Role is MeshRole.EquipmentCandidate or MeshRole.Cloth || (Role==MeshRole.Unknown&&AllowUnknown);
         public int SelectedFaceCount=>SelectedFaces.Count(x=>x);
         public bool[] VertexMask()=>TriangleRegions.BuildInteriorVertexMask(Points.Length,Indices,SelectedFaces);
@@ -55,7 +58,8 @@ public sealed partial class Plugin {
                     string material=m.MaterialIndex<file.MaterialNameOffsets.Length?MeshClassification.ReadString(file.Strings,file.MaterialNameOffsets[m.MaterialIndex]):"";
                     totalFaces=checked(totalFaces+indices.Length/3);
                     if(totalFaces>300000)throw new ArgumentException("Face selection limit exceeded");
-                    meshes.Add(new(l,id,m.MaterialIndex,points,indices,material,e.Type,stream,stride,e.Offset,vertexOffset));
+                    var part=new LiftMesh(l,id,m.MaterialIndex,points,indices,material,e.Type,stream,stride,e.Offset,vertexOffset);
+                    ReadLiftSkin(file,part);meshes.Add(part);
                 }
                 result.Add(new(l,first,count,meshes.ToArray()));
             }

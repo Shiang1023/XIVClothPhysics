@@ -9,6 +9,9 @@ public sealed partial class Plugin {
     ClothSettings garmentSettings=new(){Body=false,Self=false};
     readonly GarmentStability garmentStability=new();
     bool garmentStabilize=true,garmentAnatomicalGpose=true;
+    bool garmentSkinOverlay=true,garmentSkinPins;
+    Vector3[] garmentSkinRender=[],garmentSkinNodes=[],garmentAppliedSkin=[];
+    string garmentSkinStatus="Skin not sampled";
     string garmentOrientationStatus="Orientation not sampled";
     bool garmentRun,garmentWeld=true,garmentRest=true,garmentAnchors=true;
     float garmentAnchor=.20f,garmentYaw,garmentPitch,garmentZoom=1.4f;
@@ -45,7 +48,7 @@ public sealed partial class Plugin {
             garmentPoseActor=player.Key.Address;garmentPoseInterrupted=true;
         }
         bool sampled=now>=garmentNextBoneSample;
-        if(sampled){garmentNextBoneSample=now+.1;garmentBoneProbe.Sample(player.Key.Address);}
+        if(sampled){garmentNextBoneSample=now+.1;garmentBoneProbe.Sample(player.Key.Address,includeSkin:garmentSkinOverlay||garmentSkinPins);}
         try{
             if(garmentBoneProbe.Space!="Model")throw new ArgumentException(garmentBoneProbe.Status);
             Vector3 Find(string name){
@@ -79,6 +82,24 @@ public sealed partial class Plugin {
                 frame.Unpose(cl),frame.Unpose(cr),frame.Unpose(dl),frame.Unpose(dr),
                 garmentLo,garmentHi,garmentThigh,garmentCalf,garmentPelvis,garmentColliderOffset);
             garmentAlignment.AcceptRigid(hip,pelvisRotation,frame);
+            garmentSkinRender=[];garmentSkinNodes=[];
+            if(garmentSkinOverlay||garmentSkinPins){
+                try{
+                    if(garmentSource is not LiftMesh mesh||garment==null||mesh.SkinWeights.Length!=mesh.Points.Length)throw new ArgumentException(garmentSource?.SkinStatus??"No mesh");
+                    if(garmentBoneProbe.SkinReference.Length==0)throw new ArgumentException(garmentBoneProbe.SkinStatus);
+                    var skinned=GarmentSkinning.Skin(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent);
+                    var local=skinned.Select(frame.Unpose).ToArray();
+                    var merged=GarmentSkinning.MergeParticles(local,garment.VertexToNode,garment.P.Length,out float seam);
+                    float max=local.Select((v,i)=>Vector3.Distance(v,mesh.Points[i])).Max();
+                    garmentSkinRender=local;
+                    garmentSkinStatus=$"LBS candidate: {local.Length}/{mesh.Points.Length} vertices | max vs rigid {max*1000:F1} mm | welded seam spread {seam*1000:F1} mm";
+                    if(garmentSkinPins){
+                        if(mesh.SelectedFaceCount!=mesh.Indices.Length/3)throw new ArgumentException("Dynamic pins require whole cloth mesh");
+                        if(seam>.02f||max>1f)throw new ArgumentException("Skin target exceeds seam/displacement guard");
+                    }
+                    garmentSkinNodes=merged;
+                }catch(Exception ex){garmentSkinStatus="Skin unavailable: "+ex.Message;garmentSkinNodes=[];}
+            }else garmentSkinStatus="Skin sampling disabled";
             garmentLocalCapsules=candidate;if(sampled||garmentLastValidPose<0)garmentLastValidPose=now;
             float angle=2*MathF.Acos(Math.Clamp(MathF.Abs(frame.Rotation.W),0,1))*180/MathF.PI;
             garmentAlignmentStatus=$"Hip/top raw distance {garmentAlignment.RawDistance:F3} m | hip delta {garmentAlignment.Delta.Length():F3} m (Y {garmentAlignment.Delta.Y:F3}) | pelvis rotation {angle:F1} deg | pose {garmentBoneProbe.PoseIndex}";
@@ -99,6 +120,7 @@ public sealed partial class Plugin {
     }
     void ClearGarmentPose(bool preserveCalibration=false){
         if(!preserveCalibration){garmentAlignment.Clear();garmentPoseActor=0;}
+        garmentSkinRender=[];garmentSkinNodes=[];garmentAppliedSkin=[];garmentSkinStatus="Skin not sampled";
         garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentNextBoneSample=0;garmentLastValidPose=-1;
         garmentPoseInterrupted=false;garmentAlignmentStatus=preserveCalibration?"Calibration retained; waiting for pose":"Standing calibration pending";
     }
@@ -156,9 +178,13 @@ public sealed partial class Plugin {
             target+=Vector3.Transform(frame.Translation,targetQ);
             targetQ=Quaternion.Normalize(targetQ*frame.Rotation);
         }
+        if(garmentSkinPins&&(garmentMotion!=2||!garmentSettings.Body||!garmentBoneCollision||garmentSkinNodes.Length!=g.P.Length)){
+            garmentAccum=0;garmentMs=0;garmentPoseInterrupted=true;garmentStatus="Skin pins paused: "+garmentSkinStatus+" | require valid live bone mode";return;
+        }
         if(garmentPoseInterrupted){
             // No catch-up impulse after a rejected/missing pose.
-            garmentOrigin=target;garmentRotation=targetQ;g.Reset(target,targetQ);
+            garmentOrigin=target;garmentRotation=targetQ;g.Reset(target,targetQ,garmentSkinPins?garmentSkinNodes:null);
+            garmentAppliedSkin=garmentSkinPins?(Vector3[])garmentSkinNodes.Clone():[];
             garmentPoseInterrupted=false;garmentAccum=0;garmentMs=0;garmentStatus="Valid pose recovered; solver rebased";
             return;
         }
@@ -166,6 +192,7 @@ public sealed partial class Plugin {
         if(steps==0)return;
         var start=garmentOrigin;var startQ=garmentRotation;long tick=Stopwatch.GetTimestamp();
         try{
+            var startSkin=garmentAppliedSkin.Length==g.P.Length?garmentAppliedSkin:garmentSkinNodes;
             for(int i=0;i<steps;i++){
                 garmentTime+=h;
                 if(garmentMotion==1){
@@ -178,8 +205,11 @@ public sealed partial class Plugin {
                 }
                 if(garmentSettings.Body&&!garmentBoneCollision)BuildGarmentColliders(garmentMotion==1?.30f*MathF.Sin((float)garmentTime*5):0);
                 var worldCapsules=garmentLocalCapsules.Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
-                g.Step(h,garmentSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null);garmentAccum-=h;
+                Vector3[]? subSkin=null;
+                if(garmentSkinPins){float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}
+                g.Step(h,garmentSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin);garmentAccum-=h;
             }
+            garmentAppliedSkin=garmentSkinPins?(Vector3[])garmentSkinNodes.Clone():[];
             garmentAccum=Math.Clamp(garmentAccum,0,h);garmentMs=Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
             garmentStatus="Running indexed garment XPBD preview";
         }catch(Exception ex){RestartGarment();garmentRun=false;garmentStatus="Paused: "+ex.Message;}
@@ -187,7 +217,7 @@ public sealed partial class Plugin {
     void DrawGarmentPhysics(LiftMesh current){
         ImGui.Separator();ImGui.PushID("B74Garment");
         try{
-            ImGui.TextUnformatted(T("B7.6 真實衣物 XPBD 與碰撞預覽","B7.6 indexed garment XPBD and contact preview"));
+            ImGui.TextUnformatted(T("B7.6a 真實衣物 XPBD 與碰撞預覽","B7.6a indexed garment XPBD and contact preview"));
             ImGui.TextWrapped(T("使用目前選取的實際網格。先確認只有布料，再建立解算器。僅 CPU 預覽；支援近似膠囊及粒子碰撞，無蒙皮或遊戲寫回。","Uses the selected actual mesh. Confirm cloth only before initialization. CPU preview with approximate capsule and particle contacts; no skinning or game writes."));
             if(garment!=null&&(!ReferenceEquals(garmentSource,current)||!garmentFaces.SequenceEqual(current.SelectedFaces)))ResetGarmentPreview();
             if(ImGui.SliderFloat(T("腰部固定高度比例","Top anchor fraction"),ref garmentAnchor,0,.80f)){ResetGarmentPreview();}
@@ -238,7 +268,14 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("身體碰撞間距 (m)","Body gap (m)"),ref garmentSettings.Gap,.001f,.008f,"%.3f");
             ImGui.SliderFloat(T("自碰撞距離 (m)","Self contact distance (m)"),ref garmentSelfGap,.001f,.012f,"%.3f");
             ImGui.SliderFloat(T("接觸摩擦（近似）","Contact friction (approximate)"),ref garmentFriction,0,1);
+            ImGui.Separator();
+            ImGui.TextUnformatted(T("B7.6a 骨骼蒙皮診斷","B7.6a skinning diagnostics"));
+            ImGui.TextWrapped(current.SkinStatus);
+            if(ImGui.Checkbox(T("顯示蒙皮參考網格（紫色）","Show skinned reference (purple)"),ref garmentSkinOverlay)){garmentNextBoneSample=0;if(!garmentSkinOverlay&&!garmentSkinPins)garmentSkinRender=[];}
+            if(ImGui.Checkbox(T("使用蒙皮動態固定點（實驗）","Use skinned dynamic pins (experimental)"),ref garmentSkinPins))RestartGarment(true);
+            ImGui.TextWrapped(T("先比較紫色網格與角色衣物，確認方向後才啟用動態固定點。僅支援完整布料 Mesh。","Compare purple reference against actor clothing before enabling dynamic pins. Whole cloth mesh only."));
             StepGarment();
+            ImGui.TextWrapped(garmentSkinStatus);
             ImGui.TextWrapped(garmentCollisionStatus);
             if(garmentBoneCollision&&garmentSettings.Body){
                 ImGui.TextWrapped(garmentLegLengths);
@@ -258,6 +295,7 @@ public sealed partial class Plugin {
             float scale=Math.Min(size.X,size.Y)*.36f/radius*garmentZoom;
             var poseView=garmentPoseView&&garmentMotion==2&&garmentSettings.Body&&garmentBoneCollision?garmentAlignment.Frame.Rotation:Quaternion.Identity;
             Vector2 Project(Vector3 v){var q=Vector3.Transform(Vector3.Transform(v-center,poseView),rot);return top+size*.5f+new Vector2(q.X,-q.Y)*scale;}
+            var skin=garmentSkinOverlay&&garmentMotion==2&&garmentSettings.Body&&garmentBoneCollision&&garmentSkinRender.Length==p.Length?garmentSkinRender.Select(Project).ToArray():Array.Empty<Vector2>();
             var orig=p.Select(Project).ToArray();var sim=Enumerable.Range(0,p.Length).Select(i=>Project(g.LocalVertex(i))).ToArray();
             dl.PushClipRect(top,top+size,true);
             if(garmentShowCapsules)foreach(var c in garmentLocalCapsules){
@@ -271,6 +309,7 @@ public sealed partial class Plugin {
                 int i=f*3,a=current.Indices[i],b=current.Indices[i+1],c=current.Indices[i+2];
                 void Tri(Vector2[] v,uint col){dl.AddLine(v[a],v[b],col,1);dl.AddLine(v[b],v[c],col,1);dl.AddLine(v[c],v[a],col,1);}
                 if(garmentRest)Tri(orig,0x777F858D);
+                if(skin.Length==p.Length)Tri(skin,0xFFD98CDB);
                 Tri(sim,current.SelectedFaces[f]?0xFF69D5A4u:0xFF888888u);
             }
             if(garmentAnchors)for(int i=0;i<p.Length;i++)if(g.IsPinned(i))dl.AddCircleFilled(sim[i],2.3f,0xFF50D5FF);

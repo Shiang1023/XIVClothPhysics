@@ -287,3 +287,29 @@ if(pelvisAlign.Delta!=alignDelta||pelvisAlign.ReferenceHip!=standingHip)throw ne
 pelvisAlign.Clear();Reject(()=>pelvisAlign.Measure(jumpingHip,alignLo,alignHi));
 if(pelvisAlign.ReferenceHip.HasValue)throw new Exception("failed calibration accepted");
 Console.WriteLine("PASS pelvis-relative alignment, jump translation, preserved world capsule positions and invalid pose guard");
+
+var rigidAlignment=new GarmentPoseAlignment();
+var rigidLo=new Vector3(-.2f,.35f,-.1f);var rigidHi=new Vector3(.2f,.7f,.1f);
+var rigidHip=new Vector3(0,.65f,0);
+var rigidStand=rigidAlignment.MeasureRigid(rigidHip,Quaternion.Identity,rigidLo,rigidHi);
+rigidAlignment.AcceptRigid(rigidHip,Quaternion.Identity,rigidStand);
+var rigidLyingHip=new Vector3(0,.05f,.65f);
+var rigidTurn=Quaternion.CreateFromAxisAngle(Vector3.UnitX,MathF.PI/2);
+var rigidPose=rigidAlignment.MeasureRigid(rigidLyingHip,rigidTurn,rigidLo,rigidHi);
+if(Vector3.Distance(rigidPose.Apply(rigidHip),rigidLyingHip)>1e-5f||
+   Vector3.Distance(rigidPose.Unpose(rigidLyingHip),rigidHip)>1e-5f||
+   rigidAlignment.AttemptedDelta<.75f)throw new Exception("rigid pelvis pivot / lying transition");
+Vector3[] rigidRest=[new(-.08f,.65f,0),new(.08f,.65f,0),new(-.08f,.32f,0),new(.08f,.32f,0),
+    new(-.08f,.28f,0),new(.08f,.28f,0),new(-.08f,0,0),new(.08f,0,0)];
+var rigidUnposed=rigidRest.Select(v=>rigidPose.Unpose(rigidPose.Apply(v))).ToArray();
+var rigidCaps=GarmentLegProxy.FromDoubleKnees(rigidUnposed[0],rigidUnposed[1],rigidUnposed[2],rigidUnposed[3],rigidUnposed[4],rigidUnposed[5],rigidUnposed[6],rigidUnposed[7],rigidLo,rigidHi,.07f,.05f,.08f,0);
+var rigidRoot=new Vector3(.1f,0,.2f);var rigidYaw=Quaternion.CreateFromAxisAngle(Vector3.UnitY,.4f);
+var rigidOrigin=rigidRoot+Vector3.Transform(rigidPose.Translation,rigidYaw);
+var rigidQ=Quaternion.Normalize(rigidYaw*rigidPose.Rotation);
+if(Vector3.Distance(Cloth.World(rigidCaps[3].B,rigidOrigin,rigidQ),Cloth.World(rigidPose.Apply(rigidRest[6]),rigidRoot,rigidYaw))>1e-5f)
+    throw new Exception("rigid pelvis composed world capsule");
+rigidAlignment.AcceptRigid(rigidLyingHip,rigidTurn,rigidPose);
+Reject(()=>rigidAlignment.MeasureRigid(rigidHip+new Vector3(0,2,0),rigidTurn,rigidLo,rigidHi));
+if(rigidAlignment.Frame!=rigidPose)throw new Exception("rejected rigid frame changed accepted pose");
+rigidAlignment.Clear();Reject(()=>rigidAlignment.MeasureRigid(rigidLyingHip,rigidTurn,rigidLo,rigidHi));
+Console.WriteLine("PASS rigid pelvis pivot, 90-degree lying pose, world capsule composition and rejected-frame protection");

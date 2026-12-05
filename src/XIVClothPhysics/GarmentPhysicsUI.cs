@@ -28,21 +28,21 @@ public sealed partial class Plugin {
     float garmentThigh=.075f,garmentCalf=.052f,garmentPelvis=.085f,garmentColliderOffset,garmentFriction=.15f,garmentSelfGap=.004f;
     string garmentCollisionStatus="Collision disabled",garmentLegLengths="No leg sample";
     Vector3 garmentLo,garmentHi;
-    bool BuildGarmentColliders(float phase){
+    bool BuildGarmentColliders(float phase,GarmentActorSample? selectedActor=null){
         garmentLegLengths="No leg sample";
         if(!garmentSettings.Body){garmentLocalCapsules=[];garmentCollisionStatus="Body collision disabled";return true;}
         if(!garmentBoneCollision){
             garmentLocalCapsules=GarmentLegProxy.Synthetic(garmentLo,garmentHi,phase,garmentThigh,garmentCalf,garmentPelvis,garmentColliderOffset);
             garmentCollisionStatus="Synthetic leg capsules (estimated dimensions)";return true;
         }
-        var player=objects.LocalPlayer;double now=clock.Elapsed.TotalSeconds;
-        if(!client.IsLoggedIn||player==null||garmentMotion!=2){garmentLocalCapsules=[];garmentCollisionStatus="Select live root motion and log in for bone capsules";return false;}
-        if(garmentPoseActor!=player.Address){
+        double now=clock.Elapsed.TotalSeconds;
+        if(!client.IsLoggedIn||selectedActor is not GarmentActorSample player||garmentMotion!=2){garmentLocalCapsules=[];garmentCollisionStatus="Select live root motion and a valid actor for bone capsules";return false;}
+        if(garmentPoseActor!=player.Key.Address){
             garmentAlignment.Clear();garmentLocalCapsules=[];garmentLastValidPose=-1;garmentNextBoneSample=0;
-            garmentPoseActor=player.Address;garmentPoseInterrupted=true;
+            garmentPoseActor=player.Key.Address;garmentPoseInterrupted=true;
         }
         bool sampled=now>=garmentNextBoneSample;
-        if(sampled){garmentNextBoneSample=now+.1;garmentBoneProbe.Sample(player.Address);}
+        if(sampled){garmentNextBoneSample=now+.1;garmentBoneProbe.Sample(player.Key.Address);}
         try{
             if(garmentBoneProbe.Space!="Model")throw new ArgumentException(garmentBoneProbe.Status);
             Vector3 Find(string name){
@@ -111,15 +111,22 @@ public sealed partial class Plugin {
         if(elapsed<0||elapsed>.25){garmentAccum=0;garmentHaveRoot=false;return;}
         const float h=1f/120;
         Vector3 target=Vector3.Zero;Quaternion targetQ=Quaternion.Identity;
+        GarmentActorSample? selectedActor=null;
         if(garmentMotion==2){
-            var player=objects.LocalPlayer;
-            if(!client.IsLoggedIn||player==null){garmentHaveRoot=false;garmentAccum=0;garmentStatus="Waiting for local character";return;}
+            selectedActor=ResolveGarmentActor();
+            if(selectedActor is not GarmentActorSample player){
+                garmentHaveRoot=false;garmentAccum=0;garmentMs=0;garmentLocalCapsules=[];
+                garmentStatus="Waiting for selected actor: "+garmentActorStatus;return;
+            }
+            if(garmentRootActor is not GarmentActorKey previous||!GarmentActorSelection.Matches(previous,player.Key)){
+                RestartGarment();garmentRootActor=player.Key;garmentPoseInterrupted=true;
+            }
             var p=player.Position;var r=player.Rotation;uint z=client.TerritoryType;
             if(!float.IsFinite(p.X)||!float.IsFinite(p.Y)||!float.IsFinite(p.Z)||!float.IsFinite(r)){garmentHaveRoot=false;garmentAccum=0;return;}
             if(!garmentHaveRoot||z!=garmentZone||Vector3.Distance(p,garmentLastPlayer)>1f||Vector3.Distance(p,garmentReference)>5f){
                 // A chair/bed or same-zone position rebase resets the solver,
                 // not the standing calibration for the same sampled actor.
-                bool preserve=z==garmentZone&&garmentPoseActor==player.Address&&garmentAlignment.ReferenceHip.HasValue;
+                bool preserve=z==garmentZone&&garmentPoseActor==player.Key.Address&&garmentAlignment.ReferenceHip.HasValue;
                 RestartGarment(preserve);garmentPoseInterrupted=true;
                 garmentHaveRoot=true;garmentReference=garmentLastPlayer=p;garmentReferenceYaw=r;garmentZone=z;return;
             }
@@ -127,7 +134,7 @@ public sealed partial class Plugin {
             target=Vector3.Transform(p-garmentReference,Quaternion.CreateFromAxisAngle(Vector3.UnitY,-garmentReferenceYaw));
             targetQ=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.IEEERemainder(r-garmentReferenceYaw,2*MathF.PI));
         }
-        if(!BuildGarmentColliders(garmentMotion==1?.30f*MathF.Sin((float)garmentTime*5):0)){
+        if(!BuildGarmentColliders(garmentMotion==1?.30f*MathF.Sin((float)garmentTime*5):0,selectedActor)){
             garmentAccum=0;garmentMs=0;garmentPoseInterrupted=true;
             garmentStatus="Solver frozen (last-step counters): "+garmentCollisionStatus;return;
         }
@@ -167,7 +174,7 @@ public sealed partial class Plugin {
     void DrawGarmentPhysics(LiftMesh current){
         ImGui.Separator();ImGui.PushID("B74Garment");
         try{
-            ImGui.TextUnformatted(T("B7.5c 真實衣物 XPBD 與碰撞預覽","B7.5c indexed garment XPBD and contact preview"));
+            ImGui.TextUnformatted(T("B7.5e 真實衣物 XPBD 與碰撞預覽","B7.5e indexed garment XPBD and contact preview"));
             ImGui.TextWrapped(T("使用目前選取的實際網格。先確認只有布料，再建立解算器。僅 CPU 預覽；支援近似膠囊及粒子碰撞，無蒙皮或遊戲寫回。","Uses the selected actual mesh. Confirm cloth only before initialization. CPU preview with approximate capsule and particle contacts; no skinning or game writes."));
             if(garment!=null&&(!ReferenceEquals(garmentSource,current)||!garmentFaces.SequenceEqual(current.SelectedFaces)))ResetGarmentPreview();
             if(ImGui.SliderFloat(T("腰部固定高度比例","Top anchor fraction"),ref garmentAnchor,0,.80f)){ResetGarmentPreview();}
@@ -178,6 +185,7 @@ public sealed partial class Plugin {
             var g=garment;
             string[] motions=[T("靜止","Stand"),T("模擬擺動","Synthetic sway"),T("角色根節點","Live root motion")];
             for(int i=0;i<motions.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(motions[i],garmentMotion==i)&&garmentMotion!=i){garmentMotion=i;RestartGarment();}}
+            DrawGarmentActorSelection();
             if(ImGui.Checkbox(T("執行 XPBD","Run XPBD"),ref garmentRun)){garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentHaveRoot=false;}
             ImGui.SliderFloat(T("重力 (m/s²)","Gravity"),ref garmentSettings.Gravity,0,20);
             ImGui.SliderFloat(T("拉伸硬度","Stretch stiffness"),ref garmentSettings.Stretch,0,1);

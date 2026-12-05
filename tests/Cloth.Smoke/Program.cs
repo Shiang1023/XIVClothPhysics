@@ -313,3 +313,16 @@ Reject(()=>rigidAlignment.MeasureRigid(rigidHip+new Vector3(0,2,0),rigidTurn,rig
 if(rigidAlignment.Frame!=rigidPose)throw new Exception("rejected rigid frame changed accepted pose");
 rigidAlignment.Clear();Reject(()=>rigidAlignment.MeasureRigid(rigidLyingHip,rigidTurn,rigidLo,rigidHi));
 Console.WriteLine("PASS rigid pelvis pivot, 90-degree lying pose, world capsule composition and rejected-frame protection");
+
+var ordinaryActor=new GarmentActorKey(0,1,(nint)100);
+var gposeActor=new GarmentActorKey(201,2,(nint)200);
+var replacedActor=new GarmentActorKey(201,3,(nint)200);
+if(GarmentActorSelection.Resolve(false,ordinaryActor,null,null)!=ordinaryActor||
+   GarmentActorSelection.Resolve(true,ordinaryActor,null,null)!=null||
+   GarmentActorSelection.Resolve(true,ordinaryActor,gposeActor,gposeActor)!=gposeActor||
+   GarmentActorSelection.Resolve(true,ordinaryActor,gposeActor,replacedActor)!=null||
+   GarmentActorSelection.Resolve(true,ordinaryActor,gposeActor,null)!=null||
+   GarmentActorSelection.Resolve(true,ordinaryActor,ordinaryActor,ordinaryActor)!=null||
+   GarmentActorSelection.IsGposeCandidate(200)||!GarmentActorSelection.IsGposeCandidate(439)||GarmentActorSelection.IsGposeCandidate(440))
+    throw new Exception("GPose explicit actor routing or identity");
+Console.WriteLine("PASS explicit GPose actor routing, no local fallback and actor replacement guard");

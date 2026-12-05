@@ -1,6 +1,6 @@
 # XIVClothPhysics
 
-**Mesh development branch: V0.5M-B7.5d (0.5.11.4)** — [garment contacts](docs/V05MB75-TEST.md). Public release information below remains unchanged.
+**Mesh development branch: V0.5M-B7.5e (0.5.11.5)** — [garment contacts](docs/V05MB75-TEST.md). Public release information below remains unchanged.
 
 FFXIV 繁中服 Dalamud API13 衣物物理研究專案。
 

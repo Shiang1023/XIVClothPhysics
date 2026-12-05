@@ -69,7 +69,7 @@ public sealed partial class Plugin {
         ImGui.Separator();
         ImGui.TextUnformatted(T("B7.2 三角面手動選取與靜態上提","B7.2 manual triangle selection and static lift"));
         if(loadedPath.Length==0){ImGui.TextUnformatted(T("先讀取實際渲染資源，再預覽該資源的原版 MDL。","Inspect a render resource, then preview its named vanilla MDL."));return;}
-        ImGui.TextWrapped(T("逐 Mesh / LOD 選取。材質只作提示；皮膚 Mesh 鎖定。左鍵選面，右鍵模式可擦除；擴張每次只增加一圈共邊且法線角度符合門檻的面。","Select per mesh and LOD. Material is a hint; body meshes stay locked. Click faces to paint; erase mode removes. Grow adds one edge-adjacent ring within the normal-angle threshold."));
+        ImGui.TextWrapped(T("逐 Mesh / LOD 選取。材質只作提示；皮膚 Mesh 鎖定。選取模式下左鍵點面加入，切換擦除模式後左鍵點面移除；擴張每次只增加一圈共邊且法線角度符合門檻的面。","Select per mesh and LOD. Material is a hint; body meshes stay locked. Left-click to add faces; switch to erase mode and left-click to remove. Grow adds one edge-adjacent ring within the normal-angle threshold."));
         if(liftLods.Length==0){ImGui.TextWrapped(liftStatus);return;}
         for(int l=0;l<liftLods.Length;l++){if(l>0)ImGui.SameLine();if(ImGui.RadioButton($"LOD{l} ({liftLods[l].Meshes.Sum(m=>m.SelectedFaceCount)} faces)##b72lod",liftLod==l)){liftLod=l;liftSeed=-1;liftConsent=false;}}
         var currentLod=liftLods[liftLod];
@@ -77,7 +77,7 @@ public sealed partial class Plugin {
         foreach(var part in currentLod.Meshes){
             ImGui.PushID(part.MeshId);
             string label=$"Mesh {part.MeshId} | {part.Points.Length} v | {part.Indices.Length/3} tri | {part.Role}";
-            if(ImGui.RadioButton(label,liftMesh==part.MeshId)){liftMesh=part.MeshId;liftSeed=-1;}
+            if(ImGui.RadioButton(label,liftMesh==part.MeshId)){liftMesh=part.MeshId;liftSeed=-1;liftConsent=false;}
             ImGui.PopID();
         }
         var current=currentLod.Meshes.FirstOrDefault(m=>m.MeshId==liftMesh)??currentLod.Meshes[0];

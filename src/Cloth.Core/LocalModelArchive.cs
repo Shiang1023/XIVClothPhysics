@@ -46,7 +46,9 @@ public static class LocalModelArchive {
         foreach(var pair in entries.OrderBy(p=>p.Key,StringComparer.OrdinalIgnoreCase)){
             bool isDefault=pair.Key.Equals("default_mod.json",StringComparison.OrdinalIgnoreCase);
             if(!isDefault&&!(pair.Key.StartsWith("group_",StringComparison.OrdinalIgnoreCase)&&pair.Key.EndsWith(".json",StringComparison.OrdinalIgnoreCase)&&!pair.Key.Contains('/')))continue;
-            using var doc=JsonDocument.Parse(Read(pair.Value,2*1024*1024));var root=doc.RootElement;
+            var raw=Read(pair.Value,2*1024*1024);
+            int offset=raw.Length>=3&&raw[0]==0xEF&&raw[1]==0xBB&&raw[2]==0xBF?3:0;
+            using var doc=JsonDocument.Parse(raw.AsMemory(offset));var root=doc.RootElement;
             if(isDefault){Add(root,"Default","Default");continue;}
             if(!root.TryGetProperty("Options",out var options)||options.ValueKind!=JsonValueKind.Array)continue;
             foreach(var o in options.EnumerateArray())Add(o,Label(root,pair.Key),Label(o,"Unnamed option"));

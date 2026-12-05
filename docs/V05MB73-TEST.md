@@ -8,3 +8,6 @@ Local source is read-only preview: static PMP export is deliberately disabled fo
 3. Expected from user's archive read-only analysis: LOD0, Mesh0 299 vertices / 423 tris, equipment material; two other meshes body materials. Select Mesh0 in B7.3 panel, Select entire current mesh. Verify 423 selected faces; actual referenced vertex count may be lower than 299. Keep body meshes unselected. Screenshot UI and weight evidence (show submesh/bone palette). No need to export or enable test PMP.
 4. Raw MDL supported by entering local path and target game path. Select no assets from untrusted archives.
 The standalone CI tests archive discovery and weights with synthetic bytes; actual Lumina import requires local API13 SDK and runtime test. Full actor/GPU binding and XPBD integration remain open.
+
+## B7.3a (0.5.9.1)
+Accept optional UTF-8 BOM in default and group JSON files. Regression test covers BOM and plain JSON in one synthetic archive. No change to model export restrictions.

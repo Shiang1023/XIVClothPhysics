@@ -131,3 +131,18 @@ var masked=StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2,new[]{fa
 if(masked.Changed!=1||!masked.Data.AsSpan(0,40).SequenceEqual(liftRaw.AsSpan(0,40))||!masked.Data.AsSpan(56).SequenceEqual(liftRaw.AsSpan(56)))throw new Exception("masked lift changed protected bytes");
 Reject(()=>StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2,new[]{true})},.1f,.2f));
 Console.WriteLine("PASS deterministic islands, exact seam weld, unreferenced protection and masked float/half lift");
+
+var triPoints=new Vector3[]{new(0,0,0),new(1,0,0),new(0,1,0),new(1,1,0),new(2,1,0)};
+int[] triIndices=[0,1,2,2,1,3,3,1,4];
+var adjacency=TriangleRegions.BuildAdjacency(triIndices);
+var normals=TriangleRegions.FaceNormals(triPoints,triIndices);
+var selectedFaces=new[]{true,false,false};
+var grown=TriangleRegions.GrowOneRing(selectedFaces,adjacency,normals,35);
+if(!grown.SequenceEqual(new[]{true,true,false}))throw new Exception("one-ring smooth face expansion");
+var vertexMask=TriangleRegions.BuildInteriorVertexMask(5,triIndices,selectedFaces);
+if(!vertexMask.SequenceEqual(new[]{true,false,true,false,false}))throw new Exception("shared boundary vertices must stay fixed");
+var screen=new[]{new Vector2(0,0),new Vector2(10,0),new Vector2(0,10),new Vector2(10,10)};
+var depth=new[]{0f,0f,0f,1f};
+int hit=TriangleRegions.HitTest(screen,depth,new[]{0,1,2,2,1,3},new Vector2(4,4));
+if(hit!=1)throw new Exception("frontmost triangle picking");
+Console.WriteLine("PASS face adjacency, one-ring growth, shared-boundary protection and frontmost triangle picking");

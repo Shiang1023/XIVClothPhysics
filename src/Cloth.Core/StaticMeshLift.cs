@@ -1,11 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 namespace XIVClothPhysics;
-
-// Pure file-copy operation. No resource pointers or memory writeback.
-public readonly record struct FileStreamRange(long Start,long Length) {
-    public long End=>checked(Start+Length);
-}
+public readonly record struct FileStreamRange(long Start,long Length) { public long End=>checked(Start+Length); }
 public readonly record struct LiftStream(long Start,int Stride,int PositionOffset,int Count,int Type,bool[]? Mask=null);
 public static class StaticMeshLift {
     public static bool ValidDisjoint(IEnumerable<FileStreamRange> ranges,int length){
@@ -26,7 +22,9 @@ public static class StaticMeshLift {
         foreach(var s in targets){
             if(s.Mask!=null&&s.Mask.Length!=s.Count)throw new ArgumentException("Invalid vertex mask length");
             var points=MeshGeometry.DecodePositions(original,s.Start,s.Stride,s.PositionOffset,s.Count,s.Type);
-            float low=points.Min(p=>p.Y),high=points.Max(p=>p.Y);
+            var relevant=points.Where((p,i)=>s.Mask==null||s.Mask[i]).ToArray();
+            if(relevant.Length==0)throw new ArgumentException("Empty vertex mask");
+            float low=relevant.Min(p=>p.Y),high=relevant.Max(p=>p.Y);
             int step=s.Type==14?2:4;
             for(int i=0;i<points.Length;i++){
                 if(s.Mask!=null&&!s.Mask[i])continue;
@@ -42,10 +40,11 @@ public static class StaticMeshLift {
             }
         }
         if(changed==0)throw new ArgumentException("No vertices changed");
-        // Independent audit: all modified bytes must be Y components of target streams.
         int actual=0;foreach(var s in targets){
             var rest=MeshGeometry.DecodePositions(original,s.Start,s.Stride,s.PositionOffset,s.Count,s.Type);
-            float low=rest.Min(p=>p.Y),high=rest.Max(p=>p.Y);
+            var relevant=rest.Where((p,i)=>s.Mask==null||s.Mask[i]).ToArray();
+            if(relevant.Length==0)throw new ArgumentException("Empty vertex mask during audit");
+            float low=relevant.Min(p=>p.Y),high=relevant.Max(p=>p.Y);
             int step=s.Type==14?2:4;
             for(int i=0;i<s.Count;i++){
                 if((s.Mask!=null&&!s.Mask[i])||MeshClassification.Weight(rest[i].Y,low,high,anchor)==0)continue;

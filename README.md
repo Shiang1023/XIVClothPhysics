@@ -1,6 +1,6 @@
 # XIVClothPhysics
 
-**Mesh development branch: V0.5M-B7 (0.5.7.0)** — [static visible geometry proof](docs/V05MB7-TEST.md). Public release information below remains unchanged.
+**Mesh development branch: V0.5M-B7.1 (0.5.7.1)** — [manual island masking](docs/V05MB71-TEST.md). Public release information below remains unchanged.
 
 FFXIV 繁中服 Dalamud API13 衣物物理研究專案。
 

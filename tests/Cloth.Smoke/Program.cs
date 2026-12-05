@@ -119,3 +119,15 @@ if(lift.Changed!=2||!lift.Data.AsSpan(20,20).SequenceEqual(liftRaw.AsSpan(20,20)
 if(StaticMeshLift.ValidDisjoint(new[]{new FileStreamRange(0,30),new FileStreamRange(20,10)},100))throw new Exception("overlap accepted");
 Reject(()=>StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2),new LiftStream(20,20,0,2,2)},.1f,.2f));
 Console.WriteLine("PASS static lift float3/half4, protected bytes and overlap guards");
+
+var islandPoints=new Vector3[]{new(0,0,0),new(1,0,0),new(0,1,0),new(0,0,0),new(-1,0,0),new(-1,1,0),new(3,0,0),new(4,0,0),new(3,1,0),new(9,9,9)};
+int[] islandIndices=[0,1,2,3,4,5,6,7,8];
+var islands=MeshIslands.Build(islandPoints,islandIndices);
+if(islands.Length!=2||MeshIslands.Build(islandPoints,islandIndices,false).Length!=3||islands[0].Vertices.Length!=6||islands[1].Vertices.Length!=3)throw new Exception("island connectivity or seam welding");
+var mask=MeshIslands.Mask(islandPoints.Length,islands,new[]{1});
+if(mask.Count(x=>x)!=3||mask[0]||mask[9]||!mask[6])throw new Exception("island mask");
+Reject(()=>MeshIslands.Build(islandPoints,new[]{0,1,10}));
+var masked=StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2,new[]{false,false}),new LiftStream(40,16,0,2,14,new[]{true,false})},.1f,.2f);
+if(masked.Changed!=1||!masked.Data.AsSpan(0,40).SequenceEqual(liftRaw.AsSpan(0,40))||!masked.Data.AsSpan(56).SequenceEqual(liftRaw.AsSpan(56)))throw new Exception("masked lift changed protected bytes");
+Reject(()=>StaticMeshLift.Apply(liftRaw,new[]{new LiftStream(0,20,0,2,2,new[]{true})},.1f,.2f));
+Console.WriteLine("PASS deterministic islands, exact seam weld, unreferenced protection and masked float/half lift");

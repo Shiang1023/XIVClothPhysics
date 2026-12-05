@@ -50,7 +50,7 @@ public sealed partial class Plugin {
     static readonly uint[] meshColors=[0xFF69D5A4,0xFFDAAA75,0xFFBFA2F5,0xFF79A8F0,0xFFB7DBE4];
     void LoadMesh(string? selectedPath=null){
         bool explicitChoice=selectedPath!=null;
-        loadedPath="";loadedAlternative=false;
+        ResetLiftIslands();loadedPath="";loadedAlternative=false;
         if(!explicitChoice){meshCandidates=[];searchedPath=mdlPath.Trim().ToLowerInvariant();}
         meshParts=[];meshSelection=-1;
         try{
@@ -86,6 +86,7 @@ public sealed partial class Plugin {
                 list.Add(new(i,points,faces,material,MeshDetails(file,i)));
             }
             BuildDrawResearch(file);
+            if(path==LiftTestPath)PrepareLiftIslands(file);
             meshParts=list.ToArray();loadedPath=path;loadedAlternative=explicitChoice&&path!=searchedPath;meshStatus=$"LOD0 main meshes: {list.Count} | vertices: {vertices} | triangles: {indices/3}";
         }catch(Exception ex){meshStatus=ex.GetType().Name+": "+ex.Message;}
     }
@@ -116,7 +117,7 @@ public sealed partial class Plugin {
     }
     void DrawMeshPreview(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.5M-B7 原版 Mesh 靜態變形測試","V0.5M-B7 static mesh deformation test"));
+        ImGui.TextUnformatted(T("V0.5M-B7.1 原版 Mesh 靜態變形測試","V0.5M-B7.1 static mesh deformation test"));
         ImGui.TextWrapped(T("唯讀原版 MDL，非目前遊戲渲染網格；未套用動畫、幻化替換 MOD 或材質可見性。","Vanilla MDL only, not live render mesh; no animation, mod replacement or material visibility."));
         string[] slots=["Head","Top","Hands","Legs","Feet"];
         for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i)&&meshSlot!=i){meshSlot=i;meshParts=[];meshSelection=-1;meshCandidates=[];searchedPath="";loadedPath="";mdlPath="";resourceSample=null;resourceStatus="Slot changed; sample again";prefixStatus="Not compared";}}

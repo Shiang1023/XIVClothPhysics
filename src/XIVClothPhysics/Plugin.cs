@@ -11,6 +11,7 @@ namespace XIVClothPhysics;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration {
     public int Version {get;set;}=1;
+    public bool ShowDuringGpose {get;set;}=true;
     public ClothSettings Physics {get;set;}=new();
 }
 public sealed partial class Plugin : IDalamudPlugin {
@@ -49,6 +50,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         this.data=data;
         config=pi.GetPluginConfig() as Configuration??new();config.Physics??=new();config.Physics.Sanitize();
         commands.AddHandler("/xivcloth",new CommandInfo((_,_)=>open=!open){HelpMessage="Open read-only cloth physics preview."});
+        pi.UiBuilder.DisableGposeUiHide=config.ShowDuringGpose;
         pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenConfigUi+=Show;pi.UiBuilder.OpenMainUi+=Show;framework.Update+=Update;
     }
     void Show()=>open=true;
@@ -90,8 +92,13 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.5M-B7.5c - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.5M-B7.5d - Preview",ref open);try{if(!draw)return;
         ImGui.Checkbox("English UI",ref english);
+        bool showGpose=config.ShowDuringGpose;
+        if(ImGui.Checkbox(T("GPose 中保留此插件視窗","Keep this plugin visible in GPose"),ref showGpose)){
+            config.ShowDuringGpose=showGpose;pi.UiBuilder.DisableGposeUiHide=showGpose;pi.SavePluginConfig(config);
+        }
+        ImGui.TextWrapped($"GPose: {client.IsGPosing} | LocalPlayer: {objects.LocalPlayer!=null} | GPose UI override: {pi.UiBuilder.DisableGposeUiHide}");
         DrawMeshPreview();
         ImGui.TextUnformatted(T("原版裝備 Mesh 唯讀預覽","Vanilla equipment mesh read-only preview"));
         ImGui.TextUnformatted(T($"更新頻率: {(frameMs>0?1000/frameMs:0):F1} Hz | 解算: {solverMs:F3} ms | 子步: {substeps}",$"Update rate: {(frameMs>0?1000/frameMs:0):F1} Hz | Solver: {solverMs:F3} ms | Substeps: {substeps}"));

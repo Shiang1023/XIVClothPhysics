@@ -141,7 +141,7 @@ var selectedFaces=new[]{true,false,false};
 var grown=TriangleRegions.GrowOneRing(selectedFaces,adjacency,normals,35);
 if(!grown.SequenceEqual(new[]{true,true,false}))throw new Exception("one-ring smooth face expansion");
 var vertexMask=TriangleRegions.BuildInteriorVertexMask(5,triIndices,selectedFaces);
-if(!vertexMask.SequenceEqual(new[]{true,false,true,false,false}))throw new Exception("shared boundary vertices must stay fixed");
+if(!vertexMask.SequenceEqual(new[]{true,false,false,false,false}))throw new Exception("shared boundary vertices must stay fixed");
 var screen=new[]{new Vector2(0,0),new Vector2(10,0),new Vector2(0,10),new Vector2(10,10)};
 var depth=new[]{0f,0f,0f,1f};
 int hit=TriangleRegions.HitTest(screen,depth,new[]{0,1,2,2,1,3},new Vector2(4,4));

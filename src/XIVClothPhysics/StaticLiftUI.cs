@@ -92,7 +92,7 @@ public sealed partial class Plugin {
         if(ImGui.Button(T("清除目前 Mesh 選面","Clear this mesh"))) {Array.Clear(current.SelectedFaces);liftSeed=-1;liftConsent=false;}
         ImGui.SameLine();if(ImGui.Button(T("擴張一圈","Grow one ring"))&&current.CanSelect){current.SelectedFaces=TriangleRegions.GrowOneRing(current.SelectedFaces,current.Neighbors,current.Normals,liftAngle);liftConsent=false;}
         ImGui.SliderFloat(T("表面角度門檻","Surface angle threshold"),ref liftAngle,5,85,"%.0f deg");
-        ImGui.SliderFloat(T("裙擺上提 (m)","Hem lift (m)"),ref liftAmount,.02f,.15f);
+        if(ImGui.SliderFloat(T("裙擺上提 (m)","Hem lift (m)"),ref liftAmount,.02f,.15f))liftConsent=false;
         ImGui.SliderFloat(T("水平旋轉","Horizontal view"),ref liftYaw,-MathF.PI,MathF.PI);
         ImGui.SliderFloat(T("垂直旋轉","Vertical view"),ref liftPitch,-1.45f,1.45f);
         ImGui.Checkbox(T("只顯示已選取面","Isolate selected faces"),ref liftIsolate);

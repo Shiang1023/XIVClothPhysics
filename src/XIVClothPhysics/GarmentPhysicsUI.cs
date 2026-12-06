@@ -269,7 +269,7 @@ public sealed partial class Plugin {
         garmentMotion=2;garmentSettings=new ClothSettings{Body=true,Self=true,Gravity=9.8f,Stretch=.95f,Bend=.8f,Damping=5,Inertia=.7f,Iterations=12,Gap=.003f};
         garmentBoneCollision=true;garmentSkinPins=true;garmentSkinOverlay=true;garmentPureSkin=false;garmentGuideEnabled=true;
         garmentGuide.Regional=true;garmentGuide.PosedLengths=true;garmentGuide.ContactAware=true;
-        garmentGuide.Follow=.35f;garmentGuide.NearAnchor=1;garmentGuide.Hem=.1f;garmentGuide.TransitionPower=1;garmentGuide.HemMetric=1;
+        garmentGuide.Follow=.35f;garmentGuide.NearAnchor=1;garmentGuide.Hem=.1f;garmentGuide.TransitionPower=1;garmentGuide.HemMetric=1;garmentGuide.SeparateHemMetrics=false;garmentGuide.HemStretchMetric=1;garmentGuide.HemBendMetric=.35f;
         garmentGuide.SoftDistance=.20f;garmentGuide.StretchBlend=.25f;garmentGuide.BendBlend=.8f;garmentGuide.ContactFadeDepth=.015f;garmentGuide.ContactRecovery=.25f;
         garmentStabilize=true;garmentStability.Recovery=2;garmentStability.VerticalInertia=.7f;garmentStability.RotationInertia=.7f;garmentStability.MaxLagSpeed=1.5f;
         garmentBypassBody=garmentBypassSelf=false;garmentShowRegions=garmentShowSuppression=false;
@@ -378,16 +378,27 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("近固定點動畫倍率","Near-anchor animation multiplier"),ref garmentGuide.NearAnchor,0,1);
             ImGui.SliderFloat(T("自由裙擺動畫倍率","Free hem animation multiplier"),ref garmentGuide.Hem,0,1);
             ImGui.SliderFloat(T("過渡曲線","Transition power"),ref garmentGuide.TransitionPower,.25f,4);
-            ImGui.SliderFloat(T("裙擺保留動畫邊長比例","Hem animated metric retention"),ref garmentGuide.HemMetric,0,1);
+            if(ImGui.Checkbox(T("獨立拉伸與彎曲參考（實驗）","Separate stretch and bend references (experimental)"),ref garmentGuide.SeparateHemMetrics))RebaseGarmentExperiment();
+            if(garmentGuide.SeparateHemMetrics){
+                ImGui.SliderFloat(T("裙擺動畫拉伸參考比例","Hem animated stretch retention"),ref garmentGuide.HemStretchMetric,0,1);
+                ImGui.SliderFloat(T("裙擺動畫彎曲參考比例","Hem animated bend retention"),ref garmentGuide.HemBendMetric,0,1);
+                ImGui.TextWrapped(T("只調整自由區約束目標長度，不是動畫位移混合。固定區仍使用原本參考；彎曲為對頂點距離約束。","Changes free-region constraint target distances, not animation displacement blending. Anchor region retains its reference; bending uses opposite-vertex distances."));
+            }else ImGui.SliderFloat(T("裙擺保留動畫邊長比例","Hem animated metric retention"),ref garmentGuide.HemMetric,0,1);
+            if(ImGui.Button(T("套用日常自由彎曲測試","Apply everyday free-bend test"))){
+                garmentGuide.Regional=true;garmentGuide.SeparateHemMetrics=true;
+                garmentGuide.HemStretchMetric=1;garmentGuide.HemBendMetric=.35f;
+                RebaseGarmentExperiment();
+            }
+            ImGui.TextWrapped(T("日常測試只啟用分區與獨立參考，保留其他物理、碰撞、動畫跟隨與取樣設定。須已啟用動畫導引與動態固定點。","Everyday test enables regions and split references only; preserves other physics, collision, follow and sampling settings. Requires animation guide and dynamic pins."));
             if(ImGui.Button(T("套用自由布料測試","Apply free cloth test"))){
                 garmentGuide.Regional=true;garmentGuide.PosedLengths=true;garmentGuideEnabled=true;
-                garmentGuide.Follow=.35f;garmentGuide.NearAnchor=1;garmentGuide.Hem=.1f;garmentGuide.TransitionPower=1;garmentGuide.HemMetric=1;
+                garmentGuide.Follow=.35f;garmentGuide.NearAnchor=1;garmentGuide.Hem=.1f;garmentGuide.TransitionPower=1;garmentGuide.HemMetric=1;garmentGuide.SeparateHemMetrics=false;
                 garmentGuide.SoftDistance=.20f;garmentStability.Recovery=2;garmentSettings.Inertia=.7f;
                 garmentStability.VerticalInertia=.7f;garmentStability.RotationInertia=.7f;garmentStabilize=true;
                 garmentSkinPins=true;garmentPureSkin=false;garmentBypassBody=garmentBypassSelf=false;garmentShowRegions=true;
                 RebaseGarmentExperiment();
             }
-            ImGui.TextWrapped(T("分區依原始網格到固定點的最短路徑；不改固定點或碰撞優先順序。裙擺邊長比例先保持 1，單獨驗證自由運動。","Regions use bind-mesh distance to pins. Pins and contact priority unchanged. Keep hem metric retention at 1 initially to isolate free motion."));
+            ImGui.TextWrapped(T("分區依原始網格到固定點的最短路徑；不改固定點或碰撞優先順序。舊版共用比例保留供對照；獨立模式建議先維持拉伸 1，再降低彎曲。","Regions use bind-mesh distance to pins. Pins and contact priority unchanged. Legacy shared retention remains for comparison; keep stretch at 1 initially and reduce bend."));
             }
             if(ImGui.CollapsingHeader(T("穿模修正","Overlap correction"))){
             ImGui.Checkbox(T("穿模時降低動畫影響（實驗）","Reduce animation influence on overlap (experimental)"),ref garmentGuide.ContactAware);
@@ -463,6 +474,7 @@ public sealed partial class Plugin {
             if(garmentPureSkin)ImGui.TextWrapped("Pure LBS: solver displacement/edge ratio and contact residual not applicable");
             else ImGui.TextWrapped($"Max displacement {g.MaxDisplacement*1000:F1} mm | max edge ratio {g.MaxStretchRatio:F3} | solver {garmentMs:F2} ms/frame");
             ImGui.TextWrapped($"Projection mode: body {(garmentPureSkin||garmentBypassBody||!garmentSettings.Body?"OFF":"ON")} | self {(garmentPureSkin||garmentBypassSelf||!garmentSettings.Self?"OFF":"ON")} | posed lengths {(garmentGuide.PosedLengths&&garmentSkinPins&&garmentGuideEnabled?"ON":"OFF")}");
+            if(garmentSkinPins&&garmentGuideEnabled&&!garmentPureSkin)ImGui.TextWrapped($"Hem metric mode {(garmentGuide.Regional?(garmentGuide.SeparateHemMetrics?"split":"shared"):"regional off")} | stretch retention {garmentGuide.MetricRetention(1,false):F3} | bend retention {garmentGuide.MetricRetention(1,true):F3} (distance 1)");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Max vs skin target {g.MaxGuideError*1000:F1} mm | max edge vs animated {g.MaxAnimatedEdgeRatio:F3} | animation guide {(garmentGuideEnabled?"on":"off")}");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Free region (distance >=75%): {g.HemCount} particles | RMS offset {g.HemRmsOffset*1000:F1} mm | max {g.HemMaxOffset*1000:F1} mm | RMS world speed {g.HemRmsSpeed:F3} m/s");
             if(garmentGuide.ContactAware&&!garmentPureSkin)ImGui.TextWrapped($"Contact-aware guide: {g.SuppressedNodes} suppressed movable particles | min multiplier {g.MinimumContactWeight:F3}");

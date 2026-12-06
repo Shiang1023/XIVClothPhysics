@@ -209,7 +209,7 @@ public sealed class GarmentXpbd {
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();
         bool guided=guide!=null&&targets!=null;
         float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i])*contactWeight[i]:1;
-        float Metric(Cloth.Constraint c,bool bending){float l=guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),bending);return guide.Metric(l,c.L,(AnchorDistance[c.A]+AnchorDistance[c.B])*.5f);}
+        float Metric(Cloth.Constraint c,bool bending){float l=guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),bending);return guide.Metric(l,c.L,(AnchorDistance[c.A]+AnchorDistance[c.B])*.5f,bending);}
         if(!float.IsFinite(friction)||friction<0||friction>1)throw new ArgumentException("Invalid friction");
         if(capsules!=null&&(capsules.Count>12||capsules.Any(c=>!Finite(c.A)||!Finite(c.B)||!float.IsFinite(c.Radius)||c.Radius<.005f||c.Radius>.3f)))throw new ArgumentException("Invalid collision capsule");
         if(s.Self&&P.Length>GarmentContacts.MaxSelfNodes)throw new ArgumentException("Self-contact node limit; disable self collision");

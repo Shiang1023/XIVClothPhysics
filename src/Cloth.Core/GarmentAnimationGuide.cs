@@ -16,16 +16,27 @@ public sealed class GarmentAnimationGuide {
         requested<=previous?requested:requested+(previous-requested)*MathF.Exp(-dt/ContactRecovery);
     // Multipliers of global animation follow; fixed particles are handled separately.
     public float NearAnchor=1f,Hem=.10f,TransitionPower=1f,HemMetric=1f;
+    // Separate retention of the already bounded animated distance reference.
+    // Bend constraints are opposite-vertex distances, not dihedral angles.
+    public bool SeparateHemMetrics;
+    public float HemStretchMetric=1f,HemBendMetric=.35f;
+    public float MetricRetention(float distance,bool bending){
+        if(!Regional)return 1;
+        float t=Math.Clamp(distance,0,1);t=t*t*(3-2*t);
+        float hem=SeparateHemMetrics?(bending?HemBendMetric:HemStretchMetric):HemMetric;
+        return 1-(1-hem)*t;
+    }
     public float Influence(float distance){
         if(!Regional)return 1;
         float t=MathF.Pow(Math.Clamp(distance,0,1),TransitionPower);
         t=t*t*(3-2*t);
         return NearAnchor+(Hem-NearAnchor)*t;
     }
-    public float Metric(float length,float rest,float distance){
+    public float Metric(float length,float rest,float distance,bool bending=false){
         if(!Regional)return length;
         float t=Math.Clamp(distance,0,1);t=t*t*(3-2*t);
-        return length+(rest-length)*(1-HemMetric)*t;
+        float hem=SeparateHemMetrics?(bending?HemBendMetric:HemStretchMetric):HemMetric;
+        return length+(rest-length)*(1-hem)*t;
     }
     public float ReferenceLength(float rest,float posed,bool bending){
         // Experimental: use the animation metric directly, with only a numeric
@@ -40,6 +51,7 @@ public sealed class GarmentAnimationGuide {
         ContactRecovery=S(ContactRecovery,.05f,2,.25f);
         NearAnchor=S(NearAnchor,0,1,1);Hem=S(Hem,0,NearAnchor,.10f);
         TransitionPower=S(TransitionPower,.25f,4,1);HemMetric=S(HemMetric,0,1,1);
+        HemStretchMetric=S(HemStretchMetric,0,1,1);HemBendMetric=S(HemBendMetric,0,1,.35f);
         Follow=S(Follow,0,1,.65f);StretchBlend=S(StretchBlend,0,1,.25f);
         BendBlend=S(BendBlend,0,1,.8f);SoftDistance=S(SoftDistance,.02f,.25f,.08f);
     }

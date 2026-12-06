@@ -574,3 +574,30 @@ for(int k=1;k<80;k++)poseTimeline.Add(new(2+k*.01,Vector3.Zero,Quaternion.Identi
 if(poseTimeline.Count!=64)throw new Exception("pose timeline budget");
 poseTimeline.Clear();if(poseTimeline.Count!=0||poseTimeline.HeldNewest!=0)throw new Exception("pose timeline clear");
 Console.WriteLine("PASS timestamped pose interpolation, rigid rotations, capsule length, sample holds and bounded history");
+
+var splitMetricGuide=new GarmentAnimationGuide{Regional=true,PosedLengths=true,HemMetric=.7f,HemStretchMetric=1,HemBendMetric=.35f};
+static bool MetricNear(float a,float b)=>MathF.Abs(a-b)<1e-5f;
+if(!MetricNear(splitMetricGuide.Metric(2,1,1,false),1.7f)||!MetricNear(splitMetricGuide.Metric(2,1,1,true),1.7f))
+    throw new Exception("legacy shared metric changed");
+splitMetricGuide.SeparateHemMetrics=true;
+if(!MetricNear(splitMetricGuide.Metric(2,1,1,false),2)||!MetricNear(splitMetricGuide.Metric(2,1,1,true),1.35f)||
+   !MetricNear(splitMetricGuide.Metric(2,1,0,true),2)||!MetricNear(splitMetricGuide.Metric(2,1,.5f,true),1.675f)||
+   !MetricNear(splitMetricGuide.MetricRetention(1,true),.35f))throw new Exception("independent hem metrics / anchor gradient");
+splitMetricGuide.HemBendMetric=0;
+if(!MetricNear(splitMetricGuide.Metric(.5f,1,1,true),1)||!MetricNear(splitMetricGuide.Metric(.5f,1,1,false),.5f))throw new Exception("rest bend / animated stretch endpoints");
+splitMetricGuide.HemStretchMetric=float.NaN;splitMetricGuide.HemBendMetric=-2;splitMetricGuide.Sanitize();
+if(splitMetricGuide.HemStretchMetric!=1||splitMetricGuide.HemBendMetric!=0)throw new Exception("split metric sanitation");
+splitMetricGuide.Regional=false;
+if(splitMetricGuide.Metric(2,1,1,true)!=2||splitMetricGuide.MetricRetention(1,true)!=1)throw new Exception("regional bypass");
+splitMetricGuide.Regional=true;splitMetricGuide.HemBendMetric=.35f;
+var splitSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var splitTargets=(Vector3[])splitSim.Rest.Clone();
+splitSim.Reset(Vector3.Zero,Quaternion.Identity,splitTargets);
+for(int k=0;k<30;k++)splitSim.Step(dt,new ClothSettings{Gravity=0,Body=false,Self=false,Iterations=10},Vector3.Zero,Quaternion.Identity,targets:splitTargets,guide:splitMetricGuide);
+if(splitSim.MaxGuideError>1e-5f)throw new Exception("split rest equilibrium");
+for(int k=0;k<60;k++){
+    splitSim.Step(dt,new ClothSettings{Gravity=9.8f,Body=false,Self=false,Iterations=10},Vector3.Zero,Quaternion.Identity,targets:splitTargets,guide:splitMetricGuide);
+    for(int i=0;i<splitSim.P.Length;i++)if(splitSim.W[i]==0&&splitSim.P[i]!=splitTargets[i])throw new Exception("split pin drift");
+}
+if(!float.IsFinite(splitSim.HemRmsOffset)||splitSim.HemRmsOffset<=0)throw new Exception("split gravity response");
+Console.WriteLine("PASS independent regional stretch/bend references, legacy mode, sanitation, equilibrium and pins");

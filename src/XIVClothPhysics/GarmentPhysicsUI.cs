@@ -20,7 +20,7 @@ public sealed partial class Plugin {
     readonly GarmentAnimationGuide garmentGuide=new();
     bool garmentBypassBody,garmentBypassSelf,garmentShowRegions,garmentShowSuppression,garmentSurfaceContact;
     float garmentSurfaceLimit=.02f;
-    bool garmentPinRelief,garmentSideRecovery;
+    bool garmentPinRelief,garmentSideRecovery,garmentCcd;
     float garmentSideLimit=.02f;
     float garmentPinReliefLimit=.015f;
     GarmentXpbd.PoseEvidence? garmentPoseEvidence;
@@ -266,7 +266,7 @@ public sealed partial class Plugin {
                 var worldCapsules=(garmentAppliedPose?.Capsules??garmentLocalCapsules).Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd);garmentAccum-=h;
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -386,6 +386,8 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("身體碰撞間距 (m)","Body gap (m)"),ref garmentSettings.Gap,.001f,.008f,"%.3f");
             ImGui.SliderFloat(T("自碰撞距離 (m)","Self contact distance (m)"),ref garmentSelfGap,.001f,.012f,"%.3f");
             ImGui.SliderFloat(T("接觸摩擦（近似）","Contact friction (approximate)"),ref garmentFriction,0,1);
+            if(ImGui.Checkbox(T("粒子連續碰撞 CCD（實驗）","Particle continuous collision CCD (experimental)"),ref garmentCcd))RebaseGarmentExperiment();
+            if(garmentCcd)ImGui.TextWrapped(T("掃掠粒子與前後兩個膠囊姿勢；只處理可動粒子，保留離散布面碰撞。姿勢跳變會略過；非完整布面 CCD。","Sweeps movable particles against consecutive capsule poses; keeps discrete surface contacts. Skips discontinuities; not full cloth surface CCD."));
             if(ImGui.Checkbox(T("布面膠囊碰撞（實驗）","Triangle capsule contacts (experimental)"),ref garmentSurfaceContact))RebaseGarmentExperiment();
             ImGui.SliderFloat(T("單次布面頂點修正上限 (m)","Surface correction per vertex/contact (m)"),ref garmentSurfaceLimit,.002f,.05f,"%.3f");
             if(garmentSurfaceContact)ImGui.TextWrapped(T($"離散布面碰撞：{g.SurfaceFaceCount} / 4000 面；需開啟身體碰撞。超過上限會暫停解算。布面投影不移動固定點，尚無連續碰撞。",$"Discrete surface contact: {g.SurfaceFaceCount} / 4000 faces; requires body projections. Over budget pauses solver. Surface projection leaves pins fixed; no CCD."));
@@ -538,6 +540,11 @@ public sealed partial class Plugin {
             if(!garmentPureSkin&&!garmentBypassBody&&garmentSettings.Body&&garmentRun&&!garmentPoseInterrupted){
                 ImGui.TextWrapped($"Anchor relief {(garmentPinRelief&&garmentSkinPins?"ON":"OFF")} | eligible {g.ReliefEligibleCount} | shifted {g.RelievedPins} | max shift {g.MaxPinRelief*1000:F2} mm");
                 ImGui.TextWrapped($"Residual pinned overlap {g.ResidualPinnedOverlap} | max {g.MaxPinnedPenetration*1000:F2} mm");
+                if(garmentCcd){
+                    var ccd=g.Ccd;
+                    ImGui.TextWrapped($"CCD | hits {ccd.Hits} | corrected nodes {ccd.Corrected} | unresolved paths {ccd.Unresolved} | initially inside {ccd.InitiallyInside} | history resets {ccd.HistoryResets}");
+                    ImGui.TextWrapped($"CCD | total hits/corrected/unresolved {ccd.TotalHits}/{ccd.TotalCorrected}/{ccd.TotalUnresolved} | max shift {ccd.MaxCorrection*1000:F2} mm | residual planes {ccd.Residual} ({ccd.MaxResidual*1000:F2} mm)");
+                }
                 if(garmentSideRecovery)ImGui.TextWrapped($"Side recovery | new {g.SideContacts.Detected} | corrected pairs {g.SideContacts.Corrected} | pending {g.SideContacts.Pending} | max pair shift {g.SideContacts.MaxPairShift*1000:F2} mm | capsule history resets {g.SideContacts.HistoryResets}");
             }
             ImGui.TextWrapped($"Mesh {current.MeshId} | render vertices {current.Points.Length} | particles {g.P.Length} | pinned {g.PinnedCount} | movable {g.P.Length-g.PinnedCount}");

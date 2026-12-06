@@ -28,6 +28,8 @@ public sealed class GarmentXpbd {
     public float HingeMaxError {get;private set;}
     readonly GarmentContacts contacts;
     readonly GarmentSideContacts sideContacts=new();
+    readonly GarmentCcd ccd;
+    public GarmentCcd Ccd=>ccd;
     public GarmentSideContacts SideContacts=>sideContacts;
     readonly (int,int,int)[] surfaceFaces;
     readonly GarmentAerodynamics aerodynamics;
@@ -230,6 +232,7 @@ public sealed class GarmentXpbd {
         AnchorDistance=BuildAnchorDistance(Rest.Length,W,diagnosticEdges,Enumerable.Range(0,Rest.Length).Select(Find).ToArray());
         HemCount=Enumerable.Range(0,W.Length).Count(i=>W[i]>0&&AnchorDistance[i]>=.75f);
         HemRestRadius=HemRadius(Rest,Vector3.UnitY);
+        ccd=new GarmentCcd(P.Length);
         contacts=new GarmentContacts(opposite.Keys.Concat(bends));contactNormals=new Vector3[P.Length];
         contactWeight=new float[P.Length];requestedWeight=new float[P.Length];spreadWeight=new float[P.Length];
         Reset(Vector3.Zero,Quaternion.Identity);
@@ -247,7 +250,7 @@ public sealed class GarmentXpbd {
         return MathF.Sqrt(sum/HemCount);
     }
     public void Reset(Vector3 o,Quaternion q,Vector3[]? targets=null){
-        ValidateTargets(targets);adaptiveState.Reset();metricCoordinator.Clear();sideContacts.Clear();aerodynamics.Clear();airInput.Reset();FrameVerticalSpeed=HemMeanVerticalOffset=0;
+        ValidateTargets(targets);adaptiveState.Reset();metricCoordinator.Clear();ccd.Clear();sideContacts.Clear();aerodynamics.Clear();airInput.Reset();FrameVerticalSpeed=HemMeanVerticalOffset=0;
         HemTargetRadius=HemSolvedRadius=HemRadius(targets??Rest,Vector3.UnitY);
         frameOrigin=o;frameRotation=q;previousTargets=targets==null?null:(Vector3[])targets.Clone();
         HingeSkipped=0;HingeRmsError=HingeMaxError=0;
@@ -264,7 +267,7 @@ public sealed class GarmentXpbd {
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null,bool angularBend=false,float angularAnimation=0,GarmentShapeSettings? shape=null,GarmentAdaptiveSettings? adaptive=null){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null,bool angularBend=false,float angularAnimation=0,GarmentShapeSettings? shape=null,GarmentAdaptiveSettings? adaptive=null,bool continuousContact=false){
         ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();shape?.Sanitize();
@@ -281,6 +284,9 @@ public sealed class GarmentXpbd {
         if(surfaceActive&&(surfaceFaces.Length>GarmentSurfaceContacts.MaxFaces||!float.IsFinite(surfaceLimit)||surfaceLimit<.002f||surfaceLimit>.05f))throw new ArgumentException("Unsupported surface contact budget or correction limit");
         bool reliefActive=pinRelief&&targets!=null&&s.Body&&capsules!=null&&capsules.Count>0;
         if(reliefActive&&(!float.IsFinite(pinReliefLimit)||pinReliefLimit<.002f||pinReliefLimit>.04f))throw new ArgumentException("Invalid pin relief limit");
+        bool ccdActive=continuousContact&&s.Body&&capsules!=null&&capsules.Count>0;
+        if(ccdActive)ccd.Begin(P,capsules!,s.Gap,Vector3.Distance(o,frameOrigin)>.18f||MathF.Abs(Quaternion.Dot(q,frameRotation))<.9238795f);
+        else ccd.Clear();
         bool sideActive=sideRecovery&&s.Body&&capsules!=null&&capsules.Count>0;
         if(sideActive)sideContacts.Begin(P,W,capsules!,dt,s.Gap,sideLimit);else sideContacts.Clear();
         RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
@@ -330,6 +336,7 @@ public sealed class GarmentXpbd {
             if(air!=null)P[i]+=airAcceleration[i]*(dt*dt);
             if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(targets?[i]??Rest[i],o,q),q,dt)*Influence(i);
         }
+        if(ccdActive){ccd.Detect(P,W,capsules!,s.Gap);ccd.Project(P,contactNormals);}
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
         bool useHinges=angularBend&&hinges.Count>0;
@@ -369,6 +376,7 @@ public sealed class GarmentXpbd {
             }}
             else for(int j=0;j<bend.Count;j++)Solve(bend[j],aB,bendLengths?[j]??bend[j].L);
             if(s.Self)SelfContacts+=contacts.SelfProject(P,Rest,W,selfGap);
+            if(ccdActive)ccd.Project(P,contactNormals);
             if(surfaceActive)SurfaceProjections+=GarmentSurfaceContacts.Project(P,Prev,W,contactNormals,surfaceFaces,capsules!,s.Gap,surfaceLimit);
             if(s.Body&&capsules!=null)for(int i=0;i<P.Length;i++)if(W[i]>0)for(int j=0;j<capsules.Count;j++){
                 var c=capsules[j];bool hit;
@@ -376,6 +384,7 @@ public sealed class GarmentXpbd {
                 if(hit){contactNormals[i]+=next-P[i];P[i]=next;BodyContacts++;}
             }
         }
+        if(ccdActive)ccd.Inspect(P);
         if(sideActive)sideContacts.End(P,W,capsules!);
         if(surfaceActive)SurfaceResidual=GarmentSurfaceContacts.Inspect(P,W,surfaceFaces,capsules!,s.Gap);
         MaxDisplacement=0;MaxStretchRatio=1;HemMaxOffset=0;float hemSquared=0,hemSpeedSquared=0,hemY=0;

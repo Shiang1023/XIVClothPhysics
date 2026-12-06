@@ -765,3 +765,33 @@ if(adaptiveSim.AdaptiveState.HemMultiplier>=1||!float.IsFinite(adaptiveSim.MaxDi
 adaptiveSim.Reset(Vector3.Zero,Quaternion.Identity);
 if(adaptiveSim.AdaptiveState.HemMultiplier!=1||adaptiveSim.MetricEvidence.Eligible!=0)throw new Exception("adaptive reset");
 Console.WriteLine("PASS adaptive motion gradient, discontinuity, recovery, metric conflict coordination, excluded edges and pins");
+
+var ccdCap=new BodyCapsule(new Vector3(0,-.1f,0),new Vector3(0,.1f,0),.03f);
+var ccdStart=new Vector3(-.1f,0,0);var ccdEnd=new Vector3(.1f,0,0);
+if(ccdCap.Project(ccdEnd,.003f,out bool ccdDiscrete)!=ccdEnd||ccdDiscrete)throw new Exception("expected discrete tunneling fixture");
+if(GarmentCcd.Sweep(ccdStart,ccdEnd,ccdCap,ccdCap,.003f,out var ccdHit)!=GarmentCcd.Result.Hit||
+   MathF.Abs(ccdHit.Time-.335f)>.002f||ccdHit.Normal.X>-.99f)throw new Exception("static capsule sweep");
+var ccdFrom=new BodyCapsule(new Vector3(-.075f,-.1f,0),new Vector3(-.075f,.1f,0),.03f);
+var ccdTo=new BodyCapsule(new Vector3(.075f,-.1f,0),new Vector3(.075f,.1f,0),.03f);
+if(GarmentCcd.Sweep(Vector3.Zero,Vector3.Zero,ccdFrom,ccdTo,.003f,out var movingHit)!=GarmentCcd.Result.Hit||
+   MathF.Abs(movingHit.Time-.28f)>.002f||movingHit.Normal.X<.99f)throw new Exception("moving capsule sweep");
+if(GarmentCcd.Sweep(new(-.1f,0,.07f),new(.1f,0,.07f),ccdCap,ccdCap,.003f,out _)!=GarmentCcd.Result.Clear||
+   GarmentCcd.Sweep(Vector3.Zero,ccdEnd,ccdCap,ccdCap,.003f,out _)!=GarmentCcd.Result.InitiallyInside)throw new Exception("CCD miss and initial overlap");
+var ccdSystem=new GarmentCcd(2);
+var ccdPoints=new[]{new Vector3(-.075f,0,0),new Vector3(-.075f,0,0)};
+var ccdWeights=new[]{1f,0f};var ccdNormals=new Vector3[2];var ccdCaps=new[]{ccdCap};
+ccdSystem.Begin(ccdPoints,ccdCaps,.003f,false);ccdSystem.Detect(ccdPoints,ccdWeights,ccdCaps,.003f);
+if(ccdSystem.Hits!=0)throw new Exception("CCD first history");
+ccdSystem.Begin(ccdPoints,ccdCaps,.003f,false);Array.Fill(ccdPoints,new Vector3(.075f,0,0));
+ccdSystem.Detect(ccdPoints,ccdWeights,ccdCaps,.003f);ccdSystem.Project(ccdPoints,ccdNormals);ccdSystem.Inspect(ccdPoints);
+if(ccdSystem.Hits!=1||ccdSystem.Corrected!=1||ccdSystem.Residual!=0||ccdPoints[0].X>-.03299f||ccdPoints[1].X!=.075f||
+   ccdSystem.TotalCorrected!=1)throw new Exception("CCD correction and pins");
+ccdSystem.Begin(ccdPoints,ccdCaps,.003f,true);ccdSystem.Detect(ccdPoints,ccdWeights,ccdCaps,.003f);
+if(ccdSystem.Hits!=0||ccdSystem.HistoryResets!=1)throw new Exception("CCD discontinuity");
+ccdSystem.Clear();if(ccdSystem.TotalHits!=0)throw new Exception("CCD reset");
+var ccdSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var ccdSettings=new ClothSettings{Gravity=0,Body=true,Self=false};
+var farCaps=new[]{new BodyCapsule(new Vector3(2,-.1f,0),new Vector3(2,.1f,0),.03f)};
+for(int k=0;k<5;k++)ccdSim.Step(dt,ccdSettings,Vector3.Zero,Quaternion.Identity,farCaps,continuousContact:true);
+if(ccdSim.MaxDisplacement>1e-5f||ccdSim.Ccd.TotalHits!=0||ccdSim.P.Where((v,i)=>ccdSim.W[i]==0&&v!=ccdSim.Rest[i]).Any())throw new Exception("CCD solver equilibrium");
+Console.WriteLine("PASS swept particle/capsule CCD, moving proxy, misses, overlap, bounded correction, pins and reset");

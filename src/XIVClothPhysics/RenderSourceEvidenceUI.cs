@@ -50,7 +50,7 @@ public sealed partial class Plugin {
                     if(source!=null&&source.Data.Length<=64*1024*1024)fileEqual=source.Data.AsSpan().SequenceEqual(file.Data);
                 }
             }
-            var live=SkeletonProbe.SampleMeshResource(a.Key.Address,meshSlot,out var probeStatus);
+            var live=SkeletonProbe.SampleMeshResource(a.Key.Address,meshSlot,out var probeStatus,includeCallbacks:true);
             if(live!=null&&live.Prefix.Length==MeshResourceEvidence.PrefixSize)
                 prefixEqual=MeshResourceEvidence.MatchingBytes(MeshResourceEvidence.FilePrefix(file.Data,file.FileHeader.VertexDeclarationCount),live.Prefix);
             var again=ResolveGarmentActor();
@@ -62,6 +62,10 @@ public sealed partial class Plugin {
                 throw new InvalidOperationException("Actor or resource paths changed; retry");
             lines.Add($"Preview/resolved file exact equality: {(fileEqual.HasValue?fileEqual.Value.ToString():"unverified")}");
             lines.Add($"Live metadata prefix: {(prefixEqual.HasValue?prefixEqual.Value+"/256":"unavailable")}");
+            if(live?.Callbacks is {} callbacks){
+                lines.Add($"C4 model callback: {callbacks.Model}");
+                lines.Add($"C4 material callback: {callbacks.Material}");
+            }
             lines.Add(live==null?"Render resource unavailable: "+probeStatus:$"Resource RefCount {live.RefCount} | local slot references {live.LocalSlotRefs} | load state {live.LoadState}");
             lines.Add($"Render materials reported: {live?.MaterialSamples.Length??0}");
             c2Lines=lines.ToArray();c2Status=RenderSourceEvidence.Verdict(resolved,actual,fileEqual,prefixEqual);
@@ -80,7 +84,7 @@ public sealed partial class Plugin {
                 var output=new {schema=1,source=loadedLocalModel!=null?"local_mdl":"vanilla_mdl",model=path,
                     candidates=captureCandidates,render_shaders=live.MaterialSamples.Select(m=>new {index=m.Index,shader=m.Shader.Split('/','\\').Last()}).ToArray(),
                     c3=new {version=1,source_snapshot_verified=true,mdl_sha256=Convert.ToHexString(SHA256.HashData(file.Data)),
-                        target_lod=selected.Lod,target_mesh=selected.MeshId,target_indices=selected.Indices.Length,
+                        render_callbacks=live.Callbacks,target_lod=selected.Lod,target_mesh=selected.MeshId,target_indices=selected.Indices.Length,
                         target_vertices=selected.Points.Length,source_prefix_matches=prefixEqual.Value}};
                 var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"XIVClothPhysics","Research");
                 Directory.CreateDirectory(folder);

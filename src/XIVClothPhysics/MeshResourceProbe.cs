@@ -11,7 +11,18 @@ internal sealed unsafe partial class SkeletonProbe {
     // ReadProcessMemory only: no native virtual calls, retained native pointers, GPU access, or writes.
     internal sealed record RenderMaterialSample(int Index,string Name,string Shader);
     internal sealed record MeshResourceSample(string Name,int Slot,uint RefCount,byte LoadState,uint FileSize,uint FileSize2,uint FileSize3,
-        int Bones,int Materials,uint AttributeMask,uint ShapeMask,int LocalSlotRefs,byte[] Prefix,RenderMaterialSample[] MaterialSamples);
+        int Bones,int Materials,uint AttributeMask,uint ShapeMask,int LocalSlotRefs,byte[] Prefix,RenderMaterialSample[] MaterialSamples, RenderCallbacks? Callbacks);
+    internal sealed record RenderCallbacks(string Model, string Material);
+    // Capture only during an explicit C2/C3 request. Callback addresses never leave the sample.
+    static string DescribeCallback(ModelRenderer.Callback* first, ModelRenderer.Callback* second, nint draw){
+        if(first!=second)return "changed";
+        if(first==null)return "absent";
+        if(!Read<ModelRenderer.Callback>((nint)first,out var a)||
+           !Read<ModelRenderer.Callback>((nint)second,out var b))return "unreadable";
+        if(a.Function!=b.Function||a.ThisArg!=b.ThisArg||a.SubFunction!=b.SubFunction)return "changed";
+        string context=a.ThisArg==null?"none":(nint)a.ThisArg==draw?"selected draw object":"other";
+        return $"function {(a.Function==null?"absent":"present")}, context {context}, subfunction {(a.SubFunction==null?"absent":"present")}";
+    }
     static bool ReadResourceName(nint addr,ResourceHandle handle,out string name){
         name="";
         var s=handle.FileName;
@@ -41,7 +52,7 @@ internal sealed unsafe partial class SkeletonProbe {
         if(!ArrayRead<nint>((nint)model.Materials,model.MaterialCount,out var again)||!slots.SequenceEqual(again))return [];
         return result.ToArray();
     }
-    internal static MeshResourceSample? SampleMeshResource(nint player,int slot,out string status){
+    internal static MeshResourceSample? SampleMeshResource(nint player,int slot,out string status,bool includeCallbacks=false){
         status="Unavailable";
         try{
             if(typeof(IDalamudPlugin).Assembly.GetName().Version?.ToString()!="13.0.0.16"){status="Unsupported Dalamud assembly";return null;}
@@ -82,9 +93,21 @@ internal sealed unsafe partial class SkeletonProbe {
                 status="Metadata changed during snapshot; retry";return null;
             }
             if(!materialSamples.SequenceEqual(SampleMaterials(m2)))materialSamples=[];
+            RenderCallbacks? callbacks=null;
+            if(includeCallbacks){
+                callbacks=new(DescribeCallback(m.RenderModelCallback,m2.RenderModelCallback,draw),
+                    DescribeCallback(m.RenderMaterialCallback,m2.RenderMaterialCallback,draw));
+                if(!Read<GameObject>(player,out var finalActor)||finalActor.DrawObject!=obj.DrawObject||
+                   !Read<CharacterBase>(draw,out var finalDraw)||finalDraw.Models!=ch.Models||finalDraw.SlotCount!=ch.SlotCount||
+                   !ArrayRead<nint>((nint)finalDraw.Models,finalDraw.SlotCount,out var finalSlots)||finalSlots[slot]!=slots[slot]||
+                   !Read<Model>(finalSlots[slot],out var finalModel)||finalModel.ModelResourceHandle!=m.ModelResourceHandle||
+                   finalModel.RenderModelCallback!=m2.RenderModelCallback||finalModel.RenderMaterialCallback!=m2.RenderMaterialCallback){
+                    status="Render model changed during callback sample";return null;
+                }
+            }
             status="Render resource snapshot captured (non-atomic)";
             return new(name,slot,r2.RefCount,r2.LoadState,r2.FileSize,r2.FileSize2,r2.FileSize3,m.BoneCount,m.MaterialCount,
-                m.EnabledAttributeIndexMask,m.EnabledShapeKeyIndexMask,complete?refs:-1,prefix,materialSamples);
+                m.EnabledAttributeIndexMask,m.EnabledShapeKeyIndexMask,complete?refs:-1,prefix,materialSamples,callbacks);
         }catch(Exception ex){status="Resource probe skipped: "+ex.GetType().Name;return null;}
     }
 }

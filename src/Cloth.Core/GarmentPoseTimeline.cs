@@ -4,8 +4,16 @@ namespace XIVClothPhysics;
 // Timestamped CPU preview poses. Each snapshot owns its arrays. No native
 // access, extrapolation or claim of per-bone transform interpolation.
 public sealed class GarmentPoseTimeline {
+    public readonly record struct SceneFrame(Vector3 Position,Quaternion Rotation,Vector3 Scale){
+        public bool Valid=>float.IsFinite(Position.LengthSquared())&&float.IsFinite(Scale.LengthSquared())&&
+            Scale.X>0&&Scale.Y>0&&Scale.Z>0&&MathF.Abs(Rotation.LengthSquared()-1)<.01f;
+        public Matrix4x4 ModelToWorld=>Matrix4x4.CreateScale(Scale)*Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(Rotation))*Matrix4x4.CreateTranslation(Position);
+        public static SceneFrame? Blend(SceneFrame? first,SceneFrame? second,float t)=>
+            first is {} a&&second is {} b?new SceneFrame(Vector3.Lerp(a.Position,b.Position,t),
+                Quaternion.Slerp(a.Rotation,b.Rotation,t),Vector3.Lerp(a.Scale,b.Scale,t)):null;
+    }
     public sealed record Pose(double Time,Vector3 Origin,Quaternion Rotation,Quaternion Pelvis,
-        BodyCapsule[] Capsules,Vector3[] Nodes,Vector3[] Render);
+        BodyCapsule[] Capsules,Vector3[] Nodes,Vector3[] Render,Vector3 PelvisTranslation=default,SceneFrame? Scene=null);
     readonly List<Pose> samples=new();
     public int Count=>samples.Count;
     public double LatestTime=>samples.Count==0?double.NaN:samples[^1].Time;
@@ -54,6 +62,7 @@ public sealed class GarmentPoseTimeline {
         }
         Interpolated++;
         return new(time,Vector3.Lerp(a.Origin,b.Origin,t),Quaternion.Slerp(a.Rotation,b.Rotation,t),
-            Quaternion.Slerp(a.Pelvis,b.Pelvis,t),caps,Blend(a.Nodes,b.Nodes,t),Blend(a.Render,b.Render,t));
+            Quaternion.Slerp(a.Pelvis,b.Pelvis,t),caps,Blend(a.Nodes,b.Nodes,t),Blend(a.Render,b.Render,t),
+            Vector3.Lerp(a.PelvisTranslation,b.PelvisTranslation,t),SceneFrame.Blend(a.Scene,b.Scene,t));
     }
 }

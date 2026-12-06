@@ -24,6 +24,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly Cloth cloth=new();
     readonly SkeletonProbe bones=new();
     readonly IDataManager data;
+    readonly IGameGui gameGui;
     bool developerMode,editClothSelection;
     bool skirtOnly;
     bool probeEnabled,sideView,english;
@@ -46,9 +47,9 @@ public sealed partial class Plugin : IDalamudPlugin {
     string status="Not sampled";
     readonly Stopwatch clock=Stopwatch.StartNew();
     const float Dt=1f/120;
-    public Plugin(IDalamudPluginInterface pi,ICommandManager commands,IClientState client,IObjectTable objects,IFramework framework,IDataManager data) {
+    public Plugin(IDalamudPluginInterface pi,ICommandManager commands,IClientState client,IObjectTable objects,IFramework framework,IDataManager data,IGameGui gameGui) {
         this.pi=pi;this.commands=commands;this.client=client;this.objects=objects;this.framework=framework;
-        this.data=data;
+        this.gameGui=gameGui;this.data=data;
         config=pi.GetPluginConfig() as Configuration??new();config.Physics??=new();config.Physics.Sanitize();
         commands.AddHandler("/xivcloth",new CommandInfo((_,_)=>open=!open){HelpMessage="Open read-only cloth physics preview."});
         pi.UiBuilder.DisableGposeUiHide=config.ShowDuringGpose;
@@ -94,7 +95,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.5M-C3 - Preview",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.22 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
         ImGui.Checkbox(T("開發者模式（完整參數與診斷）","Developer mode (all settings and diagnostics)"),ref developerMode);
         ImGui.SameLine();ImGui.Checkbox("English UI",ref english);
         bool showGpose=config.ShowDuringGpose;

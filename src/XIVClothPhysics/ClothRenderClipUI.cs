@@ -37,6 +37,7 @@ public sealed partial class Plugin {
                 }catch(Exception ex){CancelC1("Clip failed: "+ex.Message);}
             }
         }
+        DrawWorldCloth(mesh,g);
         DrawSnapshot(mesh,g,ready);
         DrawC2();
         if(!ImGui.CollapsingHeader(T("C1 渲染連接驗證","C1 render bridge evidence")))return;

@@ -19,6 +19,7 @@ internal sealed unsafe partial class SkeletonProbe {
     internal readonly record struct Bone(string Name,int Parent,Vector3 Position,Quaternion Rotation);
     public GarmentSkinning.BonePose[] SkinReference {get;private set;}=[];
     public GarmentSkinning.BonePose[] SkinCurrent {get;private set;}=[];
+    public GarmentPoseTimeline.SceneFrame? Scene {get;private set;}
     public string SkinStatus {get;private set;}="Not sampled";
     public Bone[] Items {get;private set;}=Array.Empty<Bone>();
     public string Status {get;private set;}="Not sampled";
@@ -46,7 +47,7 @@ internal sealed unsafe partial class SkeletonProbe {
         var span=new ReadOnlySpan<byte>(bytes,96);int end=span.IndexOf((byte)0);
         if(end<1)return false;name=Encoding.UTF8.GetString(span[..end]);return true;
     }
-    public void Clear(string status="Not sampled"){Items=Array.Empty<Bone>();SkinReference=[];SkinCurrent=[];SkinStatus="Not sampled";Status=status;PoseIndex=-1;Space="None";ElapsedMs=0;}
+    public void Clear(string status="Not sampled"){Scene=null;Items=Array.Empty<Bone>();SkinReference=[];SkinCurrent=[];SkinStatus="Not sampled";Status=status;PoseIndex=-1;Space="None";ElapsedMs=0;}
     static bool Finite(Vector3 p)=>float.IsFinite(p.X)&&float.IsFinite(p.Y)&&float.IsFinite(p.Z);
     // Snapshot just the base-partial pose addresses for matching native callbacks.
     internal static nint[] BasePoseAddresses(nint player){
@@ -121,6 +122,10 @@ internal sealed unsafe partial class SkeletonProbe {
                         SkinReference=refs;SkinCurrent=current;SkinStatus="Reference-local and current-model transforms sampled";
                     }catch(Exception ex){SkinReference=[];SkinCurrent=[];SkinStatus=ex.Message;}
                 }
+                var root=skeleton.Transform;
+                var scene=new GarmentPoseTimeline.SceneFrame(new(root.Position.X,root.Position.Y,root.Position.Z),
+                    new(root.Rotation.X,root.Rotation.Y,root.Rotation.Z,root.Rotation.W),new(root.Scale.X,root.Scale.Y,root.Scale.Z));
+                Scene=scene.Valid?scene:null;
                 Items=output;PoseIndex=p;Space=local?"Local":"Model";Status=$"Synchronized base {Space} snapshot (model={pose.ModelInSync}, local={pose.LocalInSync})";return;
             }
             Status=failures.Count==0?"Expected pose not in current base partial":string.Join(" | ",failures);

@@ -226,7 +226,8 @@ public sealed partial class Plugin {
         if(sync){
             if(garmentPoseInterrupted)ClearPoseTimeline();
             if(garmentFreshPose||garmentTimeline.Count==0||garmentSkinPins&&garmentAppliedPose is { } prior&&prior.Nodes.Length!=g.P.Length)
-                garmentTimeline.Add(new(now,target,targetQ,garmentAlignment.Frame.Rotation,garmentLocalCapsules,garmentSkinNodes,garmentSkinRender));
+                garmentTimeline.Add(new(now,target,targetQ,garmentAlignment.Frame.Rotation,garmentLocalCapsules,garmentSkinNodes,garmentSkinRender,
+                    garmentAlignment.Frame.Translation,garmentBoneProbe.Scene));
         }else ClearPoseTimeline();
         if(garmentPureSkin){
             if(sync){

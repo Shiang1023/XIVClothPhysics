@@ -565,11 +565,16 @@ Console.WriteLine("PASS bounded sampling cadence, missed-slot skipping, valid/re
 var poseTimeline=new GarmentPoseTimeline();
 var poseNodes=new[]{Vector3.Zero};
 var poseCaps=new[]{new BodyCapsule(Vector3.Zero,Vector3.UnitY,.1f)};
-poseTimeline.Add(new(1,Vector3.Zero,Quaternion.Identity,Quaternion.Identity,poseCaps,poseNodes,poseNodes));
+var sceneStart=new GarmentPoseTimeline.SceneFrame(new(100,20,-80),Quaternion.Identity,Vector3.One);
+var sceneEnd=sceneStart with {Position=new(102,20,-80),Rotation=Quaternion.CreateFromAxisAngle(Vector3.UnitX,MathF.PI/2),Scale=new(1,3,1)};
+poseTimeline.Add(new(1,Vector3.Zero,Quaternion.Identity,Quaternion.Identity,poseCaps,poseNodes,poseNodes,Vector3.Zero,sceneStart));
 poseNodes[0]=Vector3.UnitX;
 poseTimeline.Add(new(1.1,Vector3.UnitX,Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.PI/2),Quaternion.Identity,
-    new[]{new BodyCapsule(Vector3.Zero,Vector3.UnitX,.1f)},poseNodes,poseNodes));
+    new[]{new BodyCapsule(Vector3.Zero,Vector3.UnitX,.1f)},poseNodes,poseNodes,Vector3.UnitY,sceneEnd));
 var middlePose=poseTimeline.Evaluate(1.05);
+if(middlePose.Scene is not {} sceneMid || !sceneMid.Valid ||
+    Vector3.Distance(Vector3.Transform(middlePose.PelvisTranslation,sceneMid.ModelToWorld),new(101,20.707107f,-79.29289f))>.0001f)
+    throw new Exception("World cloth pitch, scale and synchronized pelvis translation");
 if(Vector3.Distance(middlePose.Origin,Vector3.UnitX*.5f)>1e-5f||
     Vector3.Distance(middlePose.Nodes[0],Vector3.UnitX*.5f)>1e-5f||
     Vector3.Distance(middlePose.Render[0],middlePose.Nodes[0])>1e-6f||

@@ -9,6 +9,8 @@ public sealed partial class Plugin {
     ClothSettings garmentSettings=new(){Body=false,Self=false};
     readonly GarmentStability garmentStability=new();
     bool garmentStabilize=true,garmentAnatomicalGpose=true;
+    bool garmentAirEnabled;
+    readonly GarmentAirSettings garmentAir=new();
     bool garmentSkinOverlay=true,garmentSkinPins,garmentPureSkin,garmentGuideEnabled=true;
     readonly GarmentAnimationGuide garmentGuide=new();
     bool garmentBypassBody,garmentBypassSelf,garmentShowRegions,garmentShowSuppression,garmentSurfaceContact;
@@ -257,7 +259,7 @@ public sealed partial class Plugin {
                 var worldCapsules=(garmentAppliedPose?.Capsules??garmentLocalCapsules).Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null);garmentAccum-=h;
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -428,6 +430,23 @@ public sealed partial class Plugin {
                 if(ImGui.Button(T("清除取樣與錯側累計","Reset sample and side totals")))garmentTiming.Reset();
                 ImGui.TextWrapped(T("取樣上限受預覽更新與安全讀取限制；不等於遊戲動畫更新率。120 Hz 及每次更新為效能實驗。解算仍為固定 120 Hz 子步。","Sampling is limited by preview updates and validated reads, not animation FPS. 120 Hz and every-update modes are experiments. Solver substep remains 120 Hz."));
             }
+            if(ImGui.CollapsingHeader(T("空氣動力學","Aerodynamics"))){
+                if(ImGui.Checkbox(T("布面風壓與空氣阻力（實驗）","Face pressure and air drag (experimental)"),ref garmentAirEnabled))RebaseGarmentExperiment();
+                ImGui.SliderFloat(T("布料面密度 (kg/m²)","Fabric areal density (kg/m²)"),ref garmentAir.Density,.03f,1,"%.3f");
+                ImGui.SliderFloat(T("布面風壓係數","Normal pressure coefficient"),ref garmentAir.Pressure,0,2);
+                ImGui.SliderFloat(T("切向空氣阻力係數","Tangential drag coefficient"),ref garmentAir.TangentialDrag,0,.5f);
+                ImGui.SliderFloat(T("氣流加速度上限 (m/s²)","Air acceleration limit (m/s²)"),ref garmentAir.MaxAcceleration,1,60);
+                ImGui.SliderFloat(T("相對氣流速度上限 (m/s)","Relative air speed limit (m/s)"),ref garmentAir.MaxAirSpeed,1,15);
+                ImGui.SliderFloat(T("環境風 X (m/s)","Ambient wind X (m/s)"),ref garmentAir.WindX,-5,5);
+                ImGui.SliderFloat(T("環境風 Y (m/s)","Ambient wind Y (m/s)"),ref garmentAir.WindY,-5,5);
+                ImGui.SliderFloat(T("環境風 Z (m/s)","Ambient wind Z (m/s)"),ref garmentAir.WindZ,-5,5);
+                if(ImGui.Button(T("套用輕薄布料氣流測試","Apply light fabric airflow test"))){
+                    garmentAirEnabled=true;garmentAir.Density=.12f;garmentAir.Pressure=1.2f;garmentAir.TangentialDrag=.08f;
+                    garmentAir.MaxAcceleration=25;garmentAir.MaxAirSpeed=8;garmentAir.WindX=garmentAir.WindY=garmentAir.WindZ=0;
+                    RebaseGarmentExperiment();
+                }
+                ImGui.TextWrapped(T("環境風以預覽世界軸為準；零風仍有移動造成的相對氣流。只改氣流，不改其他參數。近似雙面風壓，沒有流體、遮蔽或內部氣壓。","Wind uses preview world axes. Motion creates relative airflow even with zero wind. Preset only changes airflow. Approximate two-sided pressure, no fluid, shielding or internal pressure."));
+            }
             StepGarment();
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
@@ -474,6 +493,11 @@ public sealed partial class Plugin {
             if(garmentPureSkin)ImGui.TextWrapped("Pure LBS: solver displacement/edge ratio and contact residual not applicable");
             else ImGui.TextWrapped($"Max displacement {g.MaxDisplacement*1000:F1} mm | max edge ratio {g.MaxStretchRatio:F3} | solver {garmentMs:F2} ms/frame");
             ImGui.TextWrapped($"Projection mode: body {(garmentPureSkin||garmentBypassBody||!garmentSettings.Body?"OFF":"ON")} | self {(garmentPureSkin||garmentBypassSelf||!garmentSettings.Self?"OFF":"ON")} | posed lengths {(garmentGuide.PosedLengths&&garmentSkinPins&&garmentGuideEnabled?"ON":"OFF")}");
+            if(garmentAirEnabled&&!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted){
+                var air=g.AirEvidence;
+                ImGui.TextWrapped($"Airflow | frame vertical speed {g.FrameVerticalSpeed:F3} m/s | max relative air {air.MaxRelativeAirSpeed:F3} m/s | active faces {air.ActiveFaces}");
+                ImGui.TextWrapped($"Air acceleration max {air.MaxAcceleration:F2} m/s² | mean Y {air.MeanVerticalAcceleration:F2} m/s² | capped nodes {air.LimitedNodes} | hem mean Y offset {g.HemMeanVerticalOffset*1000:F1} mm");
+            }
             if(garmentSkinPins&&garmentGuideEnabled&&!garmentPureSkin)ImGui.TextWrapped($"Hem metric mode {(garmentGuide.Regional?(garmentGuide.SeparateHemMetrics?"split":"shared"):"regional off")} | stretch retention {garmentGuide.MetricRetention(1,false):F3} | bend retention {garmentGuide.MetricRetention(1,true):F3} (distance 1)");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Max vs skin target {g.MaxGuideError*1000:F1} mm | max edge vs animated {g.MaxAnimatedEdgeRatio:F3} | animation guide {(garmentGuideEnabled?"on":"off")}");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Free region (distance >=75%): {g.HemCount} particles | RMS offset {g.HemRmsOffset*1000:F1} mm | max {g.HemMaxOffset*1000:F1} mm | RMS world speed {g.HemRmsSpeed:F3} m/s");

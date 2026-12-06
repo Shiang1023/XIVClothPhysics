@@ -13,6 +13,11 @@ public sealed class GarmentXpbd {
     readonly GarmentSideContacts sideContacts=new();
     public GarmentSideContacts SideContacts=>sideContacts;
     readonly (int,int,int)[] surfaceFaces;
+    readonly GarmentAerodynamics aerodynamics;
+    readonly Vector3[] airVelocity,airAcceleration;
+    public GarmentAerodynamics.Evidence AirEvidence=>aerodynamics.Last;
+    public float FrameVerticalSpeed {get;private set;}
+    public float HemMeanVerticalOffset {get;private set;}
     readonly bool[] reliefEligible;
     public int ReliefEligibleCount=>reliefEligible.Count(x=>x);
     public int RelievedPins {get;private set;}
@@ -181,6 +186,7 @@ public sealed class GarmentXpbd {
             if(!opposite.ContainsKey(k)&&bends.Add(k))Add(bend,k.Item1,k.Item2);
         }
         surfaceFaces=faces.OrderBy(f=>f.Item1).ThenBy(f=>f.Item2).ThenBy(f=>f.Item3).ToArray();
+        aerodynamics=new GarmentAerodynamics(Rest,surfaceFaces);airVelocity=new Vector3[P.Length];airAcceleration=new Vector3[P.Length];
         diagnosticEdges=opposite.Keys.Select(e=>(A:e.Item1,B:e.Item2,Length:Vector3.Distance(Rest[e.Item1],Rest[e.Item2]))).Where(e=>e.Length>1e-6f).ToArray();
         AnchorDistance=BuildAnchorDistance(Rest.Length,W,diagnosticEdges,Enumerable.Range(0,Rest.Length).Select(Find).ToArray());
         HemCount=Enumerable.Range(0,W.Length).Count(i=>W[i]>0&&AnchorDistance[i]>=.75f);
@@ -189,7 +195,7 @@ public sealed class GarmentXpbd {
         Reset(Vector3.Zero,Quaternion.Identity);
     }
     public void Reset(Vector3 o,Quaternion q,Vector3[]? targets=null){
-        ValidateTargets(targets);sideContacts.Clear();
+        ValidateTargets(targets);sideContacts.Clear();aerodynamics.Clear();FrameVerticalSpeed=HemMeanVerticalOffset=0;
         frameOrigin=o;frameRotation=q;previousTargets=targets==null?null:(Vector3[])targets.Clone();
         MaxAnimatedEdgeRatio=1;MaxGuideError=0;HemRmsOffset=HemMaxOffset=HemRmsSpeed=0;
         Array.Fill(contactWeight,1f);SuppressedNodes=0;MinimumContactWeight=1;
@@ -203,7 +209,7 @@ public sealed class GarmentXpbd {
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null){
         ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();
@@ -224,6 +230,8 @@ public sealed class GarmentXpbd {
         UpdateContactWeights(dt,s,o,q,capsules,targets,guide);
         BodyContacts=SelfContacts=0;MaxBodyPenetration=0;Array.Clear(contactNormals);
         var rootVelocity=(o-frameOrigin)/dt;
+        FrameVerticalSpeed=rootVelocity.Y;
+        aerodynamics.Clear();
         if(stability!=null)rootVelocity=GarmentStability.Limit(rootVelocity,stability.MaxLagSpeed);
         float carry=1-s.Inertia,damp=MathF.Exp(-s.Damping*dt);
         var dq=q*Quaternion.Conjugate(frameRotation);
@@ -233,8 +241,10 @@ public sealed class GarmentXpbd {
                 P[i]=reliefActive&&reliefEligible[i]?RelievePin(target,capsules!,s.Gap,pinReliefLimit):target;
                 float offset=Vector3.Distance(P[i],target);
                 if(offset>1e-6f){RelievedPins++;MaxPinRelief=Math.Max(MaxPinRelief,offset);}
+                if(air!=null)airVelocity[i]=(P[i]-Prev[i])/dt;
                 V[i]=Vector3.Zero;continue;
             }
+            var preCarry=P[i];
             if(stability!=null){
                 P[i]=stability.Carry(P[i],frameOrigin,o,dq,s.Inertia,dt);
                 V[i]=Vector3.Transform(V[i],dq);
@@ -244,7 +254,15 @@ public sealed class GarmentXpbd {
                 V[i]=Vector3.Lerp(V[i],Vector3.Transform(V[i],dq),carry);
             }
             if(guided&&previousTargets!=null)P[i]+=Vector3.Transform(guide!.CarryDelta(previousTargets[i],targets![i],Influence(i)),q);
-            Prev[i]=P[i];V[i]*=damp;P[i]+=V[i]*dt;P[i].Y-=s.Gravity*dt*dt;
+            Prev[i]=P[i];V[i]*=damp;
+            // V is reconstructed relative to post-carry Prev, so include actual
+            // transported displacement exactly once to estimate world-axis flow.
+            if(air!=null)airVelocity[i]=V[i]+(P[i]-preCarry)/dt;
+        }
+        if(air!=null)aerodynamics.Compute(P,airVelocity,W,air,airAcceleration);
+        for(int i=0;i<P.Length;i++)if(W[i]>0){
+            P[i]+=V[i]*dt;P[i].Y-=s.Gravity*dt*dt;
+            if(air!=null)P[i]+=airAcceleration[i]*(dt*dt);
             if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(targets?[i]??Rest[i],o,q),q,dt)*Influence(i);
         }
         frameOrigin=o;frameRotation=q;
@@ -270,7 +288,7 @@ public sealed class GarmentXpbd {
         }
         if(sideActive)sideContacts.End(P,W,capsules!);
         if(surfaceActive)SurfaceResidual=GarmentSurfaceContacts.Inspect(P,W,surfaceFaces,capsules!,s.Gap);
-        MaxDisplacement=0;MaxStretchRatio=1;HemMaxOffset=0;float hemSquared=0,hemSpeedSquared=0;
+        MaxDisplacement=0;MaxStretchRatio=1;HemMaxOffset=0;float hemSquared=0,hemSpeedSquared=0,hemY=0;
         for(int i=0;i<P.Length;i++){
             if(W[i]>0){V[i]=(P[i]-Prev[i])/dt;if(contactNormals[i].LengthSquared()>1e-12f)V[i]=GarmentContacts.Friction(V[i]-rootVelocity,contactNormals[i],friction)+rootVelocity;float speed=V[i].Length();if(speed>3)V[i]*=3/speed;
                 if(s.Body&&capsules!=null)foreach(var c in capsules)MaxBodyPenetration=Math.Max(MaxBodyPenetration,GarmentContacts.Penetration(P[i],c,s.Gap));}
@@ -278,8 +296,9 @@ public sealed class GarmentXpbd {
             if(!Finite(P[i])||!Finite(V[i]))throw new InvalidOperationException("Nonfinite garment simulation");
             float error=Vector3.Distance(P[i],Cloth.World(targets?[i]??Rest[i],o,q));
             MaxDisplacement=Math.Max(MaxDisplacement,error);
-            if(W[i]>0&&AnchorDistance[i]>=.75f){HemMaxOffset=Math.Max(HemMaxOffset,error);hemSquared+=error*error;hemSpeedSquared+=V[i].LengthSquared();}
+            if(W[i]>0&&AnchorDistance[i]>=.75f){HemMaxOffset=Math.Max(HemMaxOffset,error);hemSquared+=error*error;hemSpeedSquared+=V[i].LengthSquared();hemY+=P[i].Y-Cloth.World(targets?[i]??Rest[i],o,q).Y;}
         }
+        HemMeanVerticalOffset=HemCount>0?hemY/HemCount:0;
         HemRmsOffset=HemCount>0?MathF.Sqrt(hemSquared/HemCount):0;HemRmsSpeed=HemCount>0?MathF.Sqrt(hemSpeedSquared/HemCount):0;
         MaxAnimatedEdgeRatio=1;MaxGuideError=targets!=null?MaxDisplacement:0;
         foreach(var c in stretch){

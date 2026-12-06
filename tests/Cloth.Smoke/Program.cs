@@ -601,3 +601,40 @@ for(int k=0;k<60;k++){
 }
 if(!float.IsFinite(splitSim.HemRmsOffset)||splitSim.HemRmsOffset<=0)throw new Exception("split gravity response");
 Console.WriteLine("PASS independent regional stretch/bend references, legacy mode, sanitation, equilibrium and pins");
+
+var airPoints=new[]{new Vector3(-.1f,0,0),new Vector3(.1f,0,0),new Vector3(0,0,.2f)};
+var airFaces=new[]{(0,1,2)};
+var airW=new[]{1f,1f,0f};var airV=new Vector3[3];var airA=new Vector3[3];
+var airSettings=new GarmentAirSettings{Density=.12f,Pressure=1.2f,TangentialDrag=0,MaxAcceleration=60};
+var airProbe=new GarmentAerodynamics(airPoints,airFaces);
+airProbe.Compute(airPoints,airV,airW,airSettings,airA);
+if(airA.Any(a=>a!=Vector3.Zero)||airProbe.Last.ActiveFaces!=0)throw new Exception("still air at rest");
+Array.Fill(airV,new Vector3(0,-2,0));
+airProbe.Compute(airPoints,airV,airW,airSettings,airA);
+float fallAccel=airA[0].Y;
+if(MathF.Abs(fallAccel-24.5f)>1e-3f||airA[2]!=Vector3.Zero||airProbe.Last.ActiveFaces!=1)throw new Exception("falling cloth pressure or fixed particle");
+var reverseAir=new GarmentAerodynamics(airPoints,new[]{(0,2,1)});
+reverseAir.Compute(airPoints,airV,airW,airSettings,airA);
+if(MathF.Abs(airA[0].Y-fallAccel)>1e-5f)throw new Exception("two-sided winding independence");
+Array.Fill(airV,new Vector3(0,2,0));
+airProbe.Compute(airPoints,airV,airW,airSettings,airA);
+if(MathF.Abs(airA[0].Y+fallAccel)>1e-5f)throw new Exception("rising cloth pressure");
+airSettings.Density=.24f;airProbe.Compute(airPoints,airV,airW,airSettings,airA);
+if(MathF.Abs(airA[0].Y+fallAccel/2)>1e-4f)throw new Exception("areal density scaling");
+airSettings.MaxAcceleration=5;airProbe.Compute(airPoints,airV,airW,airSettings,airA);
+if(airA[0].Length()>5.00001f||airProbe.Last.LimitedNodes!=2)throw new Exception("air acceleration cap");
+var airSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var noAirSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var airSimSettings=new ClothSettings{Gravity=0,Body=false,Self=false,Inertia=0,Iterations=10};
+var airSimParams=new GarmentAirSettings{WindY=1, TangentialDrag=.2f};
+for(int k=0;k<30;k++){
+    var origin=new Vector3(0,-2*dt*(k+1),0);
+    airSim.Step(dt,airSimSettings,origin,Quaternion.Identity,air:airSimParams);
+    noAirSim.Step(dt,airSimSettings,origin,Quaternion.Identity);
+    for(int i=0;i<airSim.P.Length;i++)if(airSim.W[i]==0&&airSim.P[i]!=airSim.Rest[i]+origin)throw new Exception("air integration pin drift");
+}
+if(airSim.AirEvidence.ActiveFaces==0||airSim.FrameVerticalSpeed>=0||!float.IsFinite(airSim.HemMeanVerticalOffset)||
+   airSim.P.Zip(noAirSim.P).Max(pair=>Vector3.Distance(pair.First,pair.Second))<=1e-5f)throw new Exception("air solver integration");
+airSim.Step(dt,airSimSettings,new(0,-2*dt*31,0),Quaternion.Identity);
+if(airSim.AirEvidence.ActiveFaces!=0)throw new Exception("air disable diagnostics");
+Console.WriteLine("PASS two-sided aerodynamic pressure, density, limits, fixed pins and optional solver integration");

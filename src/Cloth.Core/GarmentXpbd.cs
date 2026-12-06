@@ -14,6 +14,11 @@ public sealed class GarmentXpbd {
     public GarmentSideContacts SideContacts=>sideContacts;
     readonly (int,int,int)[] surfaceFaces;
     readonly GarmentAerodynamics aerodynamics;
+    readonly GarmentAirInput airInput;
+    public GarmentAirInput AirInput=>airInput;
+    public float HemRestRadius {get;private set;}
+    public float HemTargetRadius {get;private set;}
+    public float HemSolvedRadius {get;private set;}
     readonly Vector3[] airVelocity,airAcceleration;
     public GarmentAerodynamics.Evidence AirEvidence=>aerodynamics.Last;
     public float FrameVerticalSpeed {get;private set;}
@@ -186,16 +191,30 @@ public sealed class GarmentXpbd {
             if(!opposite.ContainsKey(k)&&bends.Add(k))Add(bend,k.Item1,k.Item2);
         }
         surfaceFaces=faces.OrderBy(f=>f.Item1).ThenBy(f=>f.Item2).ThenBy(f=>f.Item3).ToArray();
-        aerodynamics=new GarmentAerodynamics(Rest,surfaceFaces);airVelocity=new Vector3[P.Length];airAcceleration=new Vector3[P.Length];
+        airInput=new GarmentAirInput(P.Length);aerodynamics=new GarmentAerodynamics(Rest,surfaceFaces);airVelocity=new Vector3[P.Length];airAcceleration=new Vector3[P.Length];
         diagnosticEdges=opposite.Keys.Select(e=>(A:e.Item1,B:e.Item2,Length:Vector3.Distance(Rest[e.Item1],Rest[e.Item2]))).Where(e=>e.Length>1e-6f).ToArray();
         AnchorDistance=BuildAnchorDistance(Rest.Length,W,diagnosticEdges,Enumerable.Range(0,Rest.Length).Select(Find).ToArray());
         HemCount=Enumerable.Range(0,W.Length).Count(i=>W[i]>0&&AnchorDistance[i]>=.75f);
+        HemRestRadius=HemRadius(Rest,Vector3.UnitY);
         contacts=new GarmentContacts(opposite.Keys.Concat(bends));contactNormals=new Vector3[P.Length];
         contactWeight=new float[P.Length];requestedWeight=new float[P.Length];spreadWeight=new float[P.Length];
         Reset(Vector3.Zero,Quaternion.Identity);
     }
+    // RMS spread about hem centroid, projected perpendicular to the pelvis up
+    // axis. A spread proxy only, not circumference, volume or fold quality.
+    float HemRadius(Vector3[] positions,Vector3 up){
+        if(HemCount==0)return 0;
+        Vector3 center=Vector3.Zero;
+        for(int i=0;i<positions.Length;i++)if(W[i]>0&&AnchorDistance[i]>=.75f)center+=positions[i];
+        center/=HemCount;float sum=0;
+        for(int i=0;i<positions.Length;i++)if(W[i]>0&&AnchorDistance[i]>=.75f){
+            var delta=positions[i]-center;delta-=up*Vector3.Dot(delta,up);sum+=delta.LengthSquared();
+        }
+        return MathF.Sqrt(sum/HemCount);
+    }
     public void Reset(Vector3 o,Quaternion q,Vector3[]? targets=null){
-        ValidateTargets(targets);sideContacts.Clear();aerodynamics.Clear();FrameVerticalSpeed=HemMeanVerticalOffset=0;
+        ValidateTargets(targets);sideContacts.Clear();aerodynamics.Clear();airInput.Reset();FrameVerticalSpeed=HemMeanVerticalOffset=0;
+        HemTargetRadius=HemSolvedRadius=HemRadius(targets??Rest,Vector3.UnitY);
         frameOrigin=o;frameRotation=q;previousTargets=targets==null?null:(Vector3[])targets.Clone();
         MaxAnimatedEdgeRatio=1;MaxGuideError=0;HemRmsOffset=HemMaxOffset=HemRmsSpeed=0;
         Array.Fill(contactWeight,1f);SuppressedNodes=0;MinimumContactWeight=1;
@@ -259,7 +278,14 @@ public sealed class GarmentXpbd {
             // transported displacement exactly once to estimate world-axis flow.
             if(air!=null)airVelocity[i]=V[i]+(P[i]-preCarry)/dt;
         }
-        if(air!=null)aerodynamics.Compute(P,airVelocity,W,air,airAcceleration);
+        if(air!=null){
+            // A raw frame jump is not reliable evidence of ambient-relative
+            // speed. Reject only for filtered air input, not for the solver.
+            bool discontinuity=Vector3.Distance(o,frameOrigin)>12*dt||
+                MathF.Abs(Quaternion.Dot(q,frameRotation))<.9238795f;
+            airInput.Apply(airVelocity,air,dt,discontinuity);
+            aerodynamics.Compute(P,airVelocity,W,air,airAcceleration);
+        }else airInput.Reset();
         for(int i=0;i<P.Length;i++)if(W[i]>0){
             P[i]+=V[i]*dt;P[i].Y-=s.Gravity*dt*dt;
             if(air!=null)P[i]+=airAcceleration[i]*(dt*dt);
@@ -299,6 +325,8 @@ public sealed class GarmentXpbd {
             if(W[i]>0&&AnchorDistance[i]>=.75f){HemMaxOffset=Math.Max(HemMaxOffset,error);hemSquared+=error*error;hemSpeedSquared+=V[i].LengthSquared();hemY+=P[i].Y-Cloth.World(targets?[i]??Rest[i],o,q).Y;}
         }
         HemMeanVerticalOffset=HemCount>0?hemY/HemCount:0;
+        HemTargetRadius=HemRadius(targets??Rest,Vector3.UnitY);
+        HemSolvedRadius=HemRadius(P,Vector3.Transform(Vector3.UnitY,q));
         HemRmsOffset=HemCount>0?MathF.Sqrt(hemSquared/HemCount):0;HemRmsSpeed=HemCount>0?MathF.Sqrt(hemSpeedSquared/HemCount):0;
         MaxAnimatedEdgeRatio=1;MaxGuideError=targets!=null?MaxDisplacement:0;
         foreach(var c in stretch){

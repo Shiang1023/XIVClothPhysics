@@ -6,12 +6,41 @@ namespace XIVClothPhysics;
 public sealed class GarmentAirSettings {
     public float Density=.12f,Pressure=1.2f,TangentialDrag=.08f,MaxAcceleration=25f,MaxAirSpeed=8f;
     public float WindX,WindY,WindZ;
+    public bool FilterInput=true;
+    public float InputTimeConstant=.045f;
     public Vector3 Wind=>new(WindX,WindY,WindZ);
     public void Sanitize(){
         static float S(float x,float lo,float hi,float fallback)=>float.IsFinite(x)?Math.Clamp(x,lo,hi):fallback;
         Density=S(Density,.03f,1,.12f);Pressure=S(Pressure,0,2,1.2f);TangentialDrag=S(TangentialDrag,0,.5f,.08f);
         MaxAcceleration=S(MaxAcceleration,1,60,25);MaxAirSpeed=S(MaxAirSpeed,1,15,8);
+        InputTimeConstant=S(InputTimeConstant,.01f,.2f,.045f);
         WindX=S(WindX,-5,5,0);WindY=S(WindY,-5,5,0);WindZ=S(WindZ,-5,5,0);
+    }
+}
+// Filter the bounded relative-flow estimate, never alter cloth positions.
+// Rejected discontinuous samples decay toward ambient-only flow.
+public sealed class GarmentAirInput {
+    readonly Vector3[] filtered;
+    bool initialized;
+    public GarmentAirInput(int count){filtered=new Vector3[count];}
+    public void Reset(){initialized=false;Array.Clear(filtered);}
+    public float RawMaxSpeed {get;private set;}
+    public float FilteredMaxSpeed {get;private set;}
+    public bool Rejected {get;private set;}
+    public void Apply(Vector3[] velocities,GarmentAirSettings settings,float dt,bool discontinuity){
+        settings.Sanitize();RawMaxSpeed=FilteredMaxSpeed=0;Rejected=discontinuity&&settings.FilterInput;
+        if(!settings.FilterInput){Reset();return;}
+        float alpha=1-MathF.Exp(-dt/settings.InputTimeConstant);
+        for(int i=0;i<velocities.Length;i++){
+            var relative=settings.Wind-velocities[i];
+            RawMaxSpeed=Math.Max(RawMaxSpeed,relative.Length());
+            var input=GarmentStability.Limit(Rejected?settings.Wind:relative,settings.MaxAirSpeed);
+            filtered[i]=initialized?Vector3.Lerp(filtered[i],input,alpha):input;
+            filtered[i]=GarmentStability.Limit(filtered[i],settings.MaxAirSpeed);
+            velocities[i]=settings.Wind-filtered[i];
+            FilteredMaxSpeed=Math.Max(FilteredMaxSpeed,filtered[i].Length());
+        }
+        initialized=true;
     }
 }
 public sealed class GarmentAerodynamics {

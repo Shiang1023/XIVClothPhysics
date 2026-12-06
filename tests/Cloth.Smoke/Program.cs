@@ -638,3 +638,24 @@ if(airSim.AirEvidence.ActiveFaces==0||airSim.FrameVerticalSpeed>=0||!float.IsFin
 airSim.Step(dt,airSimSettings,new(0,-2*dt*31,0),Quaternion.Identity);
 if(airSim.AirEvidence.ActiveFaces!=0)throw new Exception("air disable diagnostics");
 Console.WriteLine("PASS two-sided aerodynamic pressure, density, limits, fixed pins and optional solver integration");
+
+var inputFilter=new GarmentAirInput(2);
+var inputSettings=new GarmentAirSettings{MaxAirSpeed=8,InputTimeConstant=.045f};
+var inputV=new[]{Vector3.Zero,Vector3.Zero};
+inputFilter.Apply(inputV,inputSettings,dt,false);
+Array.Fill(inputV,new Vector3(0,-25,0));inputFilter.Apply(inputV,inputSettings,dt,true);
+if(!inputFilter.Rejected||inputFilter.RawMaxSpeed!=25||inputFilter.FilteredMaxSpeed>1e-6f)throw new Exception("air discontinuity guard");
+Array.Fill(inputV,new Vector3(0,-2,0));inputFilter.Apply(inputV,inputSettings,dt,false);
+if(inputFilter.Rejected||inputFilter.FilteredMaxSpeed<=0||inputFilter.FilteredMaxSpeed>=2)throw new Exception("air smooth response");
+for(int i=0;i<60;i++){Array.Fill(inputV,new Vector3(0,-2,0));inputFilter.Apply(inputV,inputSettings,dt,false);}
+if(MathF.Abs(inputFilter.FilteredMaxSpeed-2)>.01f)throw new Exception("air steady speed");
+inputFilter.Reset();Array.Fill(inputV,new Vector3(0,-2,0));inputFilter.Apply(inputV,inputSettings,dt,false);
+if(MathF.Abs(inputFilter.FilteredMaxSpeed-2)>1e-5f)throw new Exception("air history reset");
+inputSettings.FilterInput=false;Array.Fill(inputV,new Vector3(0,-25,0));inputFilter.Apply(inputV,inputSettings,dt,true);
+if(inputV[0].Y!=-25||inputFilter.Rejected)throw new Exception("air legacy bypass");
+var spreadSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var spreadQ=Quaternion.CreateFromAxisAngle(Vector3.UnitZ,.7f);
+spreadSim.Reset(new Vector3(1,2,3),spreadQ);
+spreadSim.Step(dt,new ClothSettings{Gravity=0,Body=false,Self=false},new Vector3(1,2,3),spreadQ);
+if(!float.IsFinite(spreadSim.HemRestRadius)||MathF.Abs(spreadSim.HemSolvedRadius-spreadSim.HemRestRadius)>1e-5f)throw new Exception("hem spread rigid invariance");
+Console.WriteLine("PASS filtered air input, discontinuity rejection, bypass and rigid-invariant hem spread");

@@ -12,6 +12,7 @@ public sealed partial class Plugin {
     // no writes to Penumbra, no redraw or native calls.
     void SampleC2(){
         c2Requested=false;c2Lines=[];c2Status="Sampling";
+        var snapshot=pendingSnapshot;pendingSnapshot=null;
         bool export=c3ExportRequested;var selected=c3RequestedMesh;
         c3ExportRequested=false;c3RequestedMesh=null;
         if(export)c3Status="Checking current source";
@@ -69,6 +70,12 @@ public sealed partial class Plugin {
             lines.Add(live==null?"Render resource unavailable: "+probeStatus:$"Resource RefCount {live.RefCount} | local slot references {live.LocalSlotRefs} | load state {live.LoadState}");
             lines.Add($"Render materials reported: {live?.MaterialSamples.Length??0}");
             c2Lines=lines.ToArray();c2Status=RenderSourceEvidence.Verdict(resolved,actual,fileEqual,prefixEqual);
+            if(snapshot!=null){
+                if(fileEqual!=true||prefixEqual!=MeshResourceEvidence.PrefixSize||live==null||
+                   !GarmentActorSelection.Matches(snapshot.Actor,a.Key)||!ReferenceEquals(garmentSource,snapshot.Mesh))
+                    throw new InvalidOperationException("Actor, equipment or source changed; take a new frame");
+                SaveSolverSnapshot(snapshot,file,live);
+            }
             if(export){
                 if(actual.Length!=1||!RenderSourceEvidence.SamePath(resolved,actual[0])||fileEqual!=true||
                    prefixEqual!=MeshResourceEvidence.PrefixSize||live==null)
@@ -93,7 +100,7 @@ public sealed partial class Plugin {
                     System.Text.Json.JsonSerializer.Serialize(fs,output,new System.Text.Json.JsonSerializerOptions{WriteIndented=true});
                 c3Status=$"Exported C3 | LOD {selected.Lod} Mesh {selected.MeshId} | {selected.Points.Length} vertices | {selected.Indices.Length} indices | "+dest;
             }
-        }catch(Exception ex){if(export)c3Status="C3 export unavailable: "+ex.GetType().Name+" / check source and whole cloth selection";else{c2Status="C2 sample unavailable: "+ex.GetType().Name;c2Lines=[];}}
+        }catch(Exception ex){if(snapshot!=null)snapshotStatus="Snapshot: "+ex.Message;if(export)c3Status="C3 export unavailable: "+ex.GetType().Name+" / check source and whole cloth selection";else{c2Status="C2 sample unavailable: "+ex.GetType().Name;c2Lines=[];}}
     }
     void DrawC2(){
         if(!ImGui.CollapsingHeader(T("C2 角色衣物資源驗證","C2 actor garment resource evidence")))return;

@@ -47,8 +47,8 @@ public static class GarmentSkinning {
         for(int i=0;i<reference.Length;i++)Visit(i);
         return result;
     }
-    public static Vector3[] Skin(Vector3[] points,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current){
-        if(points.Length!=weights.Length||reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin input mismatch");
+    static Matrix4x4[] PaletteMatrices(Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current){
+        if(reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin rig mismatch");
         var bind=BindModel(reference);
         var names=new Dictionary<string,int>(StringComparer.Ordinal);
         for(int i=0;i<reference.Length;i++){
@@ -62,6 +62,28 @@ public static class GarmentSkinning {
             if(!Matrix4x4.Invert(bind[i],out var inverse))throw new ArgumentException("Singular bind bone: "+palette[k]);
             matrices[k]=inverse*Matrix(current[i],false);
         }
+        return matrices;
+    }
+    // Undo the blended linear skin transform for a displacement (translation cancels).
+    public static Vector3[] BindOffsets(Vector3[] delta,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current){
+        if(delta.Length!=weights.Length)throw new ArgumentException("Displacement count mismatch");
+        var matrices=PaletteMatrices(weights,palette,reference,current);
+        var output=new Vector3[delta.Length];
+        for(int i=0;i<delta.Length;i++){
+            if(delta[i]==Vector3.Zero)continue;
+            Matrix4x4 blend=default;
+            foreach(var w in weights[i])blend+=matrices[w.Bone]*w.Weight;
+            if(!Matrix4x4.Invert(blend,out var inverse))throw new ArgumentException("Singular blended skin transform");
+            output[i]=Vector3.TransformNormal(delta[i],inverse);
+            if(!Finite(output[i])||output[i].Length()>1||
+                Vector3.Distance(Vector3.TransformNormal(output[i],blend),delta[i])>.0001f)
+                throw new ArgumentException("Skin displacement inversion failed");
+        }
+        return output;
+    }
+    public static Vector3[] Skin(Vector3[] points,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current){
+        if(points.Length!=weights.Length||reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin input mismatch");
+        var matrices=PaletteMatrices(weights,palette,reference,current);
         var output=new Vector3[points.Length];
         for(int i=0;i<output.Length;i++){
             float sum=0;var p=Vector3.Zero;

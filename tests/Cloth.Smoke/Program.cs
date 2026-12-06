@@ -355,6 +355,16 @@ var skinPose=new GarmentSkinning.BonePose[]{
     new("root",-1,new(1,0,0),Quaternion.Identity,Vector3.One),
     new("child",0,new(1,1,0),Quaternion.CreateFromAxisAngle(Vector3.UnitZ,MathF.PI/2),Vector3.One)};
 var skinWeights=GarmentSkinning.Decode(new byte[]{128,127,0,0,0,1,0,0},1,0,8,4,8,2);
+var snapshotDelta=new Vector3(.023f,-.012f,.035f);
+var snapshotPose=(GarmentSkinning.BonePose[])skinPose.Clone();
+snapshotPose[1]=snapshotPose[1] with { Rotation=Quaternion.CreateFromAxisAngle(Vector3.UnitZ,.7f), Scale=new(1,1.12f,.9f) };
+var snapshotWeights=new[]{new[]{new GarmentSkinning.Influence(0,.3f),new GarmentSkinning.Influence(1,.7f)}};
+var snapshotPalette=new[]{"root","child"};
+var snapshotRest=new Vector3(.1f,1,.2f);
+var snapshotOffset=GarmentSkinning.BindOffsets([snapshotDelta],snapshotWeights,snapshotPalette,skinRef,snapshotPose)[0];
+Vector3 SnapshotSkin(Vector3 p)=>GarmentSkinning.Skin([p],snapshotWeights,snapshotPalette,skinRef,snapshotPose)[0];
+if(Vector3.Distance(SnapshotSkin(snapshotRest+snapshotOffset)-SnapshotSkin(snapshotRest),snapshotDelta)>.00001f)
+    throw new Exception("Snapshot inverse skin mismatch");
 var skinOut=GarmentSkinning.Skin(new[]{new Vector3(1,2,0)},skinWeights,new[]{"root","child"},skinRef,skinPose);
 // Root leaves vertex at (1,2,0), child rotates about (1,1,0) to (0,1,0).
 var expectedSkin=new Vector3(128f/255,1+128f/255,0);

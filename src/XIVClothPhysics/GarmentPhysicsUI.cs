@@ -159,8 +159,10 @@ public sealed partial class Plugin {
         if(!preserveCalibration)garmentTiming.Reset();
         garmentPoseInterrupted=false;garmentAlignmentStatus=preserveCalibration?"Calibration retained; waiting for pose":"Standing calibration pending";
     }
-    void RestartGarment(bool preserveCalibration=false){
-        CancelC1("Clip cancelled: solver reset");
+    void RestartGarment(bool preserveCalibration=false,bool keepC1=false){
+        if(!keepC1)CancelC1("Clip cancelled: solver reset");
+        else if(c1Clip!=null)c1Rebases++;
+        c1FreshStep=false;
         ClearGarmentPose(preserveCalibration);
         garmentOrigin=Vector3.Zero;garmentRotation=Quaternion.Identity;garment?.Reset(garmentOrigin,garmentRotation);
         garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentTime=0;garmentHaveRoot=false;garmentMs=0;
@@ -176,6 +178,7 @@ public sealed partial class Plugin {
         }catch(Exception ex){garmentStatus="Initialization failed: "+ex.Message;}
     }
     void StepGarment(){
+        c1FreshStep=false;
         var g=garment;if(g==null)return;
         garmentActorVelocityValid=false;
         double now=clock.Elapsed.TotalSeconds,elapsed=now-garmentLast;garmentLast=now;
@@ -199,7 +202,7 @@ public sealed partial class Plugin {
                 // A chair/bed or same-zone position rebase resets the solver,
                 // not the standing calibration for the same sampled actor.
                 bool preserve=z==garmentZone&&garmentPoseActor==player.Key.Address&&garmentAlignment.ReferenceHip.HasValue;
-                RestartGarment(preserve);garmentPoseInterrupted=true;
+                RestartGarment(preserve,keepC1:preserve);garmentPoseInterrupted=true;
                 garmentHaveRoot=true;garmentReference=garmentLastPlayer=p;garmentReferenceYaw=r;garmentZone=z;return;
             }
             if(elapsed>.0001&&elapsed<=.05){garmentActorVelocity=(p-garmentLastPlayer)/(float)elapsed;garmentActorVelocityValid=true;}
@@ -273,7 +276,7 @@ public sealed partial class Plugin {
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
             garmentAccum=Math.Clamp(garmentAccum,0,h);garmentMs=Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
-            garmentStatus="Running indexed garment XPBD preview";
+            garmentStatus="Running indexed garment XPBD preview";c1FreshStep=true;
         }catch(Exception ex){RestartGarment();garmentRun=false;garmentStatus="Paused: "+ex.Message;}
     }
     void ApplySimpleGarmentPreset(){

@@ -9,3 +9,6 @@ Build API13 plugin 0.5.17.0. With current water-sailor skirt and existing settin
   .\Release\dx11-lab.exe --replay-cloth "C:\path\C1-....clothclip" --out c1-results
   .\Release\dx11-lab.exe --play-cloth "C:\path\C1-....clothclip"
 Look for PASS and nonzero changed_frames / changed_pixels_total. This is a real solver-to-owned-GPU validation only. Game integration remains blocked on independently verified binding/actor isolation, authorized supported integration and render-skin coordinate equivalence. Existing offline capture tools can compare exact index+position fingerprints on authorized captures; never treat matches alone as exclusivity.
+
+## C1.1 (0.5.17.1) recording fix
+Normal movement beyond the existing 5m root-reference radius may rebase the same actor's solver. Preserve an active clip only for that same-zone, calibrated actor rebase; never bypass the solver safety reset. Skip invalid and recovery-only updates, require a newly completed XPBD step for each sample, allow up to 9.5 seconds to collect 40 valid frames, retain monotonic wall-clock timestamps across rebases. Actor/zone changes, explicit solver reset, mesh change, physics mode changes or solver failures still cancel. Report skipped updates and rebases; playback spans recorded gaps and is not uninterrupted simulation evidence. No change to physics or DX11 packet layout.

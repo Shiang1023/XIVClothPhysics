@@ -3,24 +3,28 @@ using Dalamud.Bindings.ImGui;
 namespace XIVClothPhysics;
 public sealed partial class Plugin {
     ClothRenderClip? c1Clip;
-    double c1Started,c1LastSample,c1LastSolverTime;
+    double c1Started,c1LastSample;
+    bool c1FreshStep;
+    int c1Rebases,c1Skipped;
     string c1Status="No clip exported";
     void CancelC1(string reason){if(c1Clip!=null){c1Clip=null;c1Status=reason;}}
     void DrawC1(LiftMesh mesh,GarmentXpbd g){
-        bool ready=garmentRun&&!garmentPureSkin&&!garmentPoseInterrupted&&garmentSkinPins&&garmentSyncPose&&
+        bool ready=c1FreshStep&&garmentRun&&!garmentPureSkin&&!garmentPoseInterrupted&&garmentSkinPins&&garmentSyncPose&&
             garmentMotion==2&&garmentAppliedPose is { } pose&&pose.Render.Length==mesh.Points.Length&&
             pose.Nodes.Length==g.P.Length&&mesh.SelectedFaceCount==mesh.Indices.Length/3&&
             ReferenceEquals(mesh,garmentSource)&&garmentStatus=="Running indexed garment XPBD preview";
         if(c1Clip!=null){
             double now=clock.Elapsed.TotalSeconds;
-            if(!ready||now-c1Started>6){CancelC1("Clip cancelled: interrupted or timed out");}
-            else if(now-c1LastSample>=.05&&garmentTime>c1LastSolverTime){
+            if(!garmentRun||garmentPureSkin||!garmentSkinPins||!garmentSyncPose||garmentMotion!=2){CancelC1("Clip cancelled: physics mode changed");}
+            else if(now-c1Started>9.5){CancelC1("Clip timed out: insufficient valid frames");}
+            else if(!ready){c1Skipped++;}
+            else if(now-c1LastSample>=.05){
                 try{
                     var applied=garmentAppliedPose!;
                     var nodes=new Vector3[g.P.Length];
                     for(int i=0;i<nodes.Length;i++)nodes[i]=Cloth.Local(g.P[i],garmentOrigin,garmentRotation);
                     c1Clip.Add((float)(now-c1Started),applied.Render,applied.Nodes,nodes,g.VertexToNode,applied.Pelvis);
-                    c1LastSample=now;c1LastSolverTime=garmentTime;
+                    c1LastSample=now;
                     if(c1Clip.Count==ClothRenderClip.FrameLimit){
                         var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"XIVClothPhysics","Research");
                         Directory.CreateDirectory(folder);
@@ -28,7 +32,7 @@ public sealed partial class Plugin {
                         var temp=path+".tmp";
                         try{using(var fs=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))c1Clip.Write(fs);File.Move(temp,path);}
                         finally{if(File.Exists(temp))File.Delete(temp);}
-                        c1Status="Exported 40 actual solver frames: "+path;c1Clip=null;
+                        c1Status=$"Exported 40 actual solver frames (rebases {c1Rebases}, skipped updates {c1Skipped}): "+path;c1Clip=null;
                     }
                 }catch(Exception ex){CancelC1("Clip failed: "+ex.Message);}
             }
@@ -41,12 +45,12 @@ public sealed partial class Plugin {
                     var mask=mesh.VertexMask();
                     for(int i=0;i<mask.Length;i++)mask[i]&=!g.IsPinned(i);
                     c1Clip=new(mesh.Indices,mask);
-                    c1Started=clock.Elapsed.TotalSeconds;c1LastSample=c1Started-.05;c1LastSolverTime=garmentTime;
+                    c1Started=clock.Elapsed.TotalSeconds;c1LastSample=c1Started-.05;c1Rebases=c1Skipped=0;
                     c1Status="Recording; move the actor";
                 }catch(Exception ex){c1Status="Cannot record: "+ex.Message;}
             }
         }else{
-            ImGui.TextWrapped($"Recording {c1Clip.Count}/{ClothRenderClip.FrameLimit} frames");
+            ImGui.TextWrapped($"Recording {c1Clip.Count}/{ClothRenderClip.FrameLimit} frames | rebases {c1Rebases} | skipped updates {c1Skipped}");
             if(ImGui.Button(T("取消錄製","Cancel recording")))CancelC1("Cancelled");
         }
         ImGui.TextWrapped(c1Status);

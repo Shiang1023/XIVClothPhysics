@@ -145,6 +145,7 @@ public sealed partial class Plugin {
         }
     }
     void ResetGarmentPreview(){
+        CancelC1("Clip cancelled: mesh reset");
         garmentLegLengths="No leg sample";ClearGarmentPose();
         garment=null;garmentSource=null;garmentFaces=[];garmentRun=false;garmentHaveRoot=false;garmentAccum=0;garmentTime=0;garmentMs=0;
         garmentStatus="Select a cloth mesh and initialize";
@@ -159,6 +160,7 @@ public sealed partial class Plugin {
         garmentPoseInterrupted=false;garmentAlignmentStatus=preserveCalibration?"Calibration retained; waiting for pose":"Standing calibration pending";
     }
     void RestartGarment(bool preserveCalibration=false){
+        CancelC1("Clip cancelled: solver reset");
         ClearGarmentPose(preserveCalibration);
         garmentOrigin=Vector3.Zero;garmentRotation=Quaternion.Identity;garment?.Reset(garmentOrigin,garmentRotation);
         garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentTime=0;garmentHaveRoot=false;garmentMs=0;
@@ -502,6 +504,7 @@ public sealed partial class Plugin {
                 ImGui.TextWrapped(T("使用解算座標速度近似動態程度，不辨識動作類型。只降低自由區導引；全可動三角面才參與邊長協調。固定點、碰撞、氣流與手動數值不變。","Uses solver-frame speed as a motion proxy, not gait recognition. Reduces free-region guide; coordinates only fully movable faces. Pins, contacts, air and manual values unchanged."));
             }
             StepGarment();
+            DrawC1(current,g);
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
                 ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | solver {garmentMs:F2} ms | max offset {g.MaxDisplacement*1000:F1} mm");

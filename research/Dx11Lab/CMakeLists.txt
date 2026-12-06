@@ -8,3 +8,5 @@ target_compile_features(dx11-lab PRIVATE cxx_std_17)
 target_link_libraries(dx11-lab PRIVATE d3d11 d3dcompiler dxgi user32)
 enable_testing()
 add_test(NAME dx11-warp COMMAND dx11-lab --warp --out "${CMAKE_CURRENT_BINARY_DIR}/capture")
+
+add_test(NAME cloth-replay-warp COMMAND dx11-lab --warp --cloth-self-test --out "${CMAKE_CURRENT_BINARY_DIR}/capture")

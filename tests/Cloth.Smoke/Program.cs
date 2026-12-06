@@ -795,3 +795,18 @@ var farCaps=new[]{new BodyCapsule(new Vector3(2,-.1f,0),new Vector3(2,.1f,0),.03
 for(int k=0;k<5;k++)ccdSim.Step(dt,ccdSettings,Vector3.Zero,Quaternion.Identity,farCaps,continuousContact:true);
 if(ccdSim.MaxDisplacement>1e-5f||ccdSim.Ccd.TotalHits!=0||ccdSim.P.Where((v,i)=>ccdSim.W[i]==0&&v!=ccdSim.Rest[i]).Any())throw new Exception("CCD solver equilibrium");
 Console.WriteLine("PASS swept particle/capsule CCD, moving proxy, misses, overlap, bounded correction, pins and reset");
+
+var renderClip=new ClothRenderClip(new[]{0,1,2},new[]{false,true,true});
+var renderBaseline=new[]{Vector3.Zero,Vector3.UnitX,Vector3.UnitY};
+var renderSkin=(Vector3[])renderBaseline.Clone();
+var renderSolved=renderSkin.Select(v=>v+new Vector3(.1f,0,0)).ToArray();
+renderClip.Add(0,renderBaseline,renderSkin,renderSolved,new[]{0,1,2},Quaternion.Identity);
+renderClip.Add(.05f,renderBaseline,renderSkin,renderSolved,new[]{0,1,2},Quaternion.Identity);
+using var renderBytes=new MemoryStream();renderClip.Write(renderBytes);renderBytes.Position=0;
+using var renderReader=new BinaryReader(renderBytes);
+if(renderReader.ReadUInt32()!=0x314C4343||renderReader.ReadInt32()!=3||renderReader.ReadInt32()!=3||renderReader.ReadInt32()!=2)throw new Exception("C1 packet header");
+renderBytes.Position=16+6+3+4+36;
+if(renderReader.ReadSingle()!=0||renderReader.ReadSingle()!=0||renderReader.ReadSingle()!=0||
+   MathF.Abs(renderReader.ReadSingle()-1.1f)>1e-6f)throw new Exception("C1 protected and mapped vertex");
+if(renderBytes.Length!=16+6+3+2*(4+72))throw new Exception("C1 packet length");
+Console.WriteLine("PASS C1 render clip topology, exact protected vertex and mapped displacement");

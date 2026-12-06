@@ -11,7 +11,7 @@ public sealed partial class Plugin {
     bool garmentStabilize=true,garmentAnatomicalGpose=true;
     bool garmentSkinOverlay=true,garmentSkinPins,garmentPureSkin,garmentGuideEnabled=true;
     readonly GarmentAnimationGuide garmentGuide=new();
-    bool garmentBypassBody,garmentBypassSelf,garmentShowRegions;
+    bool garmentBypassBody,garmentBypassSelf,garmentShowRegions,garmentShowSuppression;
     GarmentXpbd.PoseEvidence? garmentPoseEvidence;
     void RebaseGarmentExperiment(){garmentPoseInterrupted=true;garmentAccum=0;}
     Vector3[] garmentSkinRender=[],garmentSkinNodes=[],garmentAppliedSkin=[];
@@ -229,7 +229,7 @@ public sealed partial class Plugin {
     void DrawGarmentPhysics(LiftMesh current){
         ImGui.Separator();ImGui.PushID("B74Garment");
         try{
-            ImGui.TextUnformatted(T("B7.7 真實衣物 XPBD 與碰撞預覽","B7.7 indexed garment XPBD and contact preview"));
+            ImGui.TextUnformatted(T("B7.8a 真實衣物 XPBD 與碰撞預覽","B7.8a indexed garment XPBD and contact preview"));
             ImGui.TextWrapped(T("使用目前選取的實際網格。先確認只有布料，再建立解算器。僅 CPU 預覽；支援近似膠囊及粒子碰撞，無蒙皮或遊戲寫回。","Uses the selected actual mesh. Confirm cloth only before initialization. CPU preview with approximate capsule and particle contacts; no skinning or game writes."));
             if(garment!=null&&(!ReferenceEquals(garmentSource,current)||!garmentFaces.SequenceEqual(current.SelectedFaces)))ResetGarmentPreview();
             if(ImGui.SliderFloat(T("腰部固定高度比例","Top anchor fraction"),ref garmentAnchor,0,.80f)){ResetGarmentPreview();}
@@ -309,6 +309,13 @@ public sealed partial class Plugin {
                 RebaseGarmentExperiment();
             }
             ImGui.TextWrapped(T("分區依原始網格到固定點的最短路徑；不改固定點或碰撞優先順序。裙擺邊長比例先保持 1，單獨驗證自由運動。","Regions use bind-mesh distance to pins. Pins and contact priority unchanged. Keep hem metric retention at 1 initially to isolate free motion."));
+            ImGui.Separator();
+            ImGui.TextUnformatted(T("B7.8a 穿模感知動畫導引","B7.8a contact-aware animation guide"));
+            ImGui.Checkbox(T("穿模時降低動畫影響（實驗）","Reduce animation influence on overlap (experimental)"),ref garmentGuide.ContactAware);
+            ImGui.Checkbox(T("顯示受抑制粒子（紅色）","Show suppressed particles (red)"),ref garmentShowSuppression);
+            ImGui.SliderFloat(T("穿模抑制深度 (m)","Full suppression depth (m)"),ref garmentGuide.ContactFadeDepth,.002f,.06f);
+            ImGui.SliderFloat(T("動畫權重恢復時間常數 (s)","Animation weight recovery time constant (s)"),ref garmentGuide.ContactRecovery,.05f,2);
+            ImGui.TextWrapped(T("僅當蒙皮動態固定點、動畫導引及身體碰撞解算啟用時生效。固定點不變；不修改動畫邊長。","Requires dynamic pins, animation guide and body projections. Pins and animation edge lengths unchanged."));
             ImGui.SliderFloat(T("動畫拉伸參考混合","Animated stretch reference blend"),ref garmentGuide.StretchBlend,0,1);
             ImGui.SliderFloat(T("動畫彎曲參考混合","Animated bend reference blend"),ref garmentGuide.BendBlend,0,1);
             ImGui.SliderFloat(T("柔性偏移範圍 (m)","Soft deviation range (m)"),ref garmentGuide.SoftDistance,.02f,.25f);
@@ -334,6 +341,7 @@ public sealed partial class Plugin {
             ImGui.TextWrapped($"Projection mode: body {(garmentPureSkin||garmentBypassBody||!garmentSettings.Body?"OFF":"ON")} | self {(garmentPureSkin||garmentBypassSelf||!garmentSettings.Self?"OFF":"ON")} | posed lengths {(garmentGuide.PosedLengths&&garmentSkinPins&&garmentGuideEnabled?"ON":"OFF")}");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Max vs skin target {g.MaxGuideError*1000:F1} mm | max edge vs animated {g.MaxAnimatedEdgeRatio:F3} | animation guide {(garmentGuideEnabled?"on":"off")}");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Free region (distance >=75%): {g.HemCount} particles | RMS offset {g.HemRmsOffset*1000:F1} mm | max {g.HemMaxOffset*1000:F1} mm | RMS world speed {g.HemRmsSpeed:F3} m/s");
+            if(garmentGuide.ContactAware&&!garmentPureSkin)ImGui.TextWrapped($"Contact-aware guide: {g.SuppressedNodes} suppressed movable particles | min multiplier {g.MinimumContactWeight:F3}");
             ImGui.TextWrapped(garmentStatus);
             var p=current.Points;var lo=p[0];var hi=lo;foreach(var v in p){lo=Vector3.Min(lo,v);hi=Vector3.Max(hi,v);}
             var center=(lo+hi)*.5f;float radius=Math.Max(.05f,(hi-lo).Length()*.5f);
@@ -364,6 +372,8 @@ public sealed partial class Plugin {
                 float t=g.AnchorDistance[g.VertexToNode[i]];
                 if(!g.IsPinned(i))dl.AddCircleFilled(sim[i],2.3f,t>=.75f?0xFF65D6A4u:t>=.35f?0xFFD98CDBu:0xFF70A5F0u);
             }
+            if(garmentShowSuppression&&garmentGuide.ContactAware&&!garmentPureSkin)for(int i=0;i<p.Length;i++)
+                if(!g.IsPinned(i)&&g.ContactWeightAt(i)<.99f)dl.AddCircleFilled(sim[i],3.4f,0xFF4545EFu);
             if(garmentAnchors&&!garmentPureSkin)for(int i=0;i<p.Length;i++)if(g.IsPinned(i))dl.AddCircleFilled(sim[i],2.3f,0xFF50D5FF);
             dl.PopClipRect();ImGui.Dummy(size);
             ImGui.TextWrapped(T("綠色=解算網格，灰色=原形／保護區，黃色=固定點。藍色=近似碰撞體。實際腿骨模式需角色根節點；紫色=候選蒙皮；尚未驗證遊戲渲染蒙皮一致性，無連續碰撞。關閉視窗停止預覽。","Green=solved mesh, gray=rest/protected, yellow=anchors. Blue=approximate capsules. Live bone mode requires live root motion; purple=candidate skin; render equivalence unverified, no continuous contacts. Closing the window stops preview."));

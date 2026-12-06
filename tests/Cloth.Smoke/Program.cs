@@ -431,3 +431,28 @@ for(int k=0;k<60;k++){
 }
 if(!float.IsFinite(regionalSim.HemRmsOffset)||regionalSim.HemRmsOffset<=0)throw new Exception("free region has no gravity response");
 Console.WriteLine("PASS mesh-geodesic regions, graded guide, fixed pins and independent gravity response");
+
+var awareGuide=new GarmentAnimationGuide{ContactAware=true,PosedLengths=true};
+awareGuide.Sanitize();
+if(awareGuide.ContactWeight(0)!=1||awareGuide.ContactWeight(.015f)!=0||
+   awareGuide.RecoverContactWeight(1,0,dt)!=0||
+   awareGuide.RecoverContactWeight(0,1,dt)<=0||awareGuide.RecoverContactWeight(0,1,dt)>=1)
+    throw new Exception("contact guide immediate suppression / gradual recovery");
+var awareSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var awareTargets=(Vector3[])awareSim.Rest.Clone();
+int awareIndex=Array.FindIndex(awareSim.W,w=>w>0);
+var awarePoint=awareTargets[awareIndex];
+var awareCaps=new[]{new BodyCapsule(awarePoint,awarePoint+new Vector3(0,0,.001f),.035f)};
+var awareSettings=new ClothSettings{Gravity=0,Body=true,Self=false,Iterations=10};
+awareSim.Reset(Vector3.Zero,Quaternion.Identity,awareTargets);
+awareSim.Step(dt,awareSettings,Vector3.Zero,Quaternion.Identity,awareCaps,.15f,.004f,null,awareTargets,awareGuide);
+if(awareSim.SuppressedNodes==0||awareSim.MinimumContactWeight>1e-6f||awareSim.MaxBodyPenetration>1e-5f||
+   Enumerable.Range(0,awareSim.W.Length).Any(i=>awareSim.W[i]==0&&awareSim.P[i]!=awareTargets[i]))
+    throw new Exception("contact-aware solver suppression, collision or pin guard");
+var distantCaps=new[]{new BodyCapsule(new(2,2,2),new(2,2.1f,2),.035f)};
+awareSim.Step(dt,awareSettings,Vector3.Zero,Quaternion.Identity,distantCaps,.15f,.004f,null,awareTargets,awareGuide);
+if(awareSim.MinimumContactWeight<=0||awareSim.MinimumContactWeight>=1)throw new Exception("contact-aware recovery");
+awareSettings.Body=false;
+awareSim.Step(dt,awareSettings,Vector3.Zero,Quaternion.Identity,awareCaps,.15f,.004f,null,awareTargets,awareGuide);
+if(awareSim.SuppressedNodes!=0||awareSim.MinimumContactWeight!=1)throw new Exception("contact bypass must disable suppression");
+Console.WriteLine("PASS contact-aware target attenuation, recovery, fixed pins and projection bypass");

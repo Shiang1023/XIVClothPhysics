@@ -4,7 +4,16 @@ namespace XIVClothPhysics;
 // Optional animation-guided dynamics. Contacts run AFTER the soft guide,
 // so this is not a final-position blend that can undo collision projection.
 public sealed class GarmentAnimationGuide {
-    public bool PosedLengths,Regional;
+    public bool PosedLengths,Regional,ContactAware;
+    public float ContactFadeDepth=.015f,ContactRecovery=.25f;
+    // Suppress animation immediately when its target enters a proxy, then
+    // restore influence gradually once it clears. Does not modify fixed pins.
+    public float ContactWeight(float depth){
+        float t=Math.Clamp(depth/ContactFadeDepth,0,1);
+        return 1-t*t*(3-2*t);
+    }
+    public float RecoverContactWeight(float previous,float requested,float dt)=>
+        requested<=previous?requested:requested+(previous-requested)*MathF.Exp(-dt/ContactRecovery);
     // Multipliers of global animation follow; fixed particles are handled separately.
     public float NearAnchor=1f,Hem=.10f,TransitionPower=1f,HemMetric=1f;
     public float Influence(float distance){
@@ -27,6 +36,8 @@ public sealed class GarmentAnimationGuide {
     public float Follow=.65f,StretchBlend=.25f,BendBlend=.8f,SoftDistance=.08f;
     public void Sanitize(){
         static float S(float v,float lo,float hi,float d)=>float.IsFinite(v)?Math.Clamp(v,lo,hi):d;
+        ContactFadeDepth=S(ContactFadeDepth,.002f,.06f,.015f);
+        ContactRecovery=S(ContactRecovery,.05f,2,.25f);
         NearAnchor=S(NearAnchor,0,1,1);Hem=S(Hem,0,NearAnchor,.10f);
         TransitionPower=S(TransitionPower,.25f,4,1);HemMetric=S(HemMetric,0,1,1);
         Follow=S(Follow,0,1,.65f);StretchBlend=S(StretchBlend,0,1,.25f);

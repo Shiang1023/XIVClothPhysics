@@ -48,6 +48,36 @@ public sealed class GarmentXpbd {
         return new(float.IsFinite(min)?min:0,max,shortEdges,diagnosticEdges.Length,m,p,md,pd);
     }
     readonly Vector3[] contactNormals;
+    readonly float[] contactWeight,requestedWeight,spreadWeight;
+    public int SuppressedNodes {get;private set;}
+    public float MinimumContactWeight {get;private set;}=1;
+    public float ContactWeightAt(int renderVertex)=>contactWeight[VertexToNode[renderVertex]];
+    void UpdateContactWeights(float dt,ClothSettings settings,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules,Vector3[]? targets,GarmentAnimationGuide? guide){
+        SuppressedNodes=0;MinimumContactWeight=1;
+        if(guide==null||!guide.ContactAware||targets==null||!settings.Body||capsules==null||capsules.Count==0){
+            Array.Fill(contactWeight,1f);return;
+        }
+        Array.Fill(requestedWeight,1f);
+        for(int i=0;i<P.Length;i++)if(W[i]>0){
+            float depth=0;var target=Cloth.World(targets[i],o,q);
+            foreach(var c in capsules)depth=Math.Max(depth,GarmentContacts.Penetration(target,c,settings.Gap));
+            requestedWeight[i]=guide.ContactWeight(depth);
+        }
+        // One-ring propagation, using an immutable first pass so traversal order
+        // cannot extend the suppression beyond immediate neighbors.
+        Array.Copy(requestedWeight,spreadWeight,P.Length);
+        foreach(var e in diagnosticEdges){
+            if(W[e.A]>0&&W[e.B]>0){
+                spreadWeight[e.A]=Math.Min(spreadWeight[e.A],.5f+.5f*requestedWeight[e.B]);
+                spreadWeight[e.B]=Math.Min(spreadWeight[e.B],.5f+.5f*requestedWeight[e.A]);
+            }
+        }
+        for(int i=0;i<P.Length;i++){
+            contactWeight[i]=W[i]==0?1:guide.RecoverContactWeight(contactWeight[i],spreadWeight[i],dt);
+            if(contactWeight[i]<.99f)SuppressedNodes++;
+            MinimumContactWeight=Math.Min(MinimumContactWeight,contactWeight[i]);
+        }
+    }
     Vector3[]? previousTargets;
     public float MaxAnimatedEdgeRatio {get;private set;}=1;
     public float MaxGuideError {get;private set;}
@@ -112,12 +142,14 @@ public sealed class GarmentXpbd {
         AnchorDistance=BuildAnchorDistance(Rest.Length,W,diagnosticEdges,Enumerable.Range(0,Rest.Length).Select(Find).ToArray());
         HemCount=Enumerable.Range(0,W.Length).Count(i=>W[i]>0&&AnchorDistance[i]>=.75f);
         contacts=new GarmentContacts(opposite.Keys.Concat(bends));contactNormals=new Vector3[P.Length];
+        contactWeight=new float[P.Length];requestedWeight=new float[P.Length];spreadWeight=new float[P.Length];
         Reset(Vector3.Zero,Quaternion.Identity);
     }
     public void Reset(Vector3 o,Quaternion q,Vector3[]? targets=null){
         ValidateTargets(targets);
         frameOrigin=o;frameRotation=q;previousTargets=targets==null?null:(Vector3[])targets.Clone();
         MaxAnimatedEdgeRatio=1;MaxGuideError=0;HemRmsOffset=HemMaxOffset=HemRmsSpeed=0;
+        Array.Fill(contactWeight,1f);SuppressedNodes=0;MinimumContactWeight=1;
         for(int i=0;i<P.Length;i++){P[i]=Prev[i]=Cloth.World(targets?[i]??Rest[i],o,q);V[i]=Vector3.Zero;}
         MaxDisplacement=0;MaxStretchRatio=1;BodyContacts=SelfContacts=0;MaxBodyPenetration=0;
     }
@@ -132,11 +164,12 @@ public sealed class GarmentXpbd {
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();
         bool guided=guide!=null&&targets!=null;
-        float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i]):1;
+        float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i])*contactWeight[i]:1;
         float Metric(Cloth.Constraint c,bool bending){float l=guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),bending);return guide.Metric(l,c.L,(AnchorDistance[c.A]+AnchorDistance[c.B])*.5f);}
         if(!float.IsFinite(friction)||friction<0||friction>1)throw new ArgumentException("Invalid friction");
         if(capsules!=null&&(capsules.Count>12||capsules.Any(c=>!Finite(c.A)||!Finite(c.B)||!float.IsFinite(c.Radius)||c.Radius<.005f||c.Radius>.3f)))throw new ArgumentException("Invalid collision capsule");
         if(s.Self&&P.Length>GarmentContacts.MaxSelfNodes)throw new ArgumentException("Self-contact node limit; disable self collision");
+        UpdateContactWeights(dt,s,o,q,capsules,targets,guide);
         BodyContacts=SelfContacts=0;MaxBodyPenetration=0;Array.Clear(contactNormals);
         var rootVelocity=(o-frameOrigin)/dt;
         if(stability!=null)rootVelocity=GarmentStability.Limit(rootVelocity,stability.MaxLagSpeed);

@@ -810,3 +810,15 @@ if(renderReader.ReadSingle()!=0||renderReader.ReadSingle()!=0||renderReader.Read
    MathF.Abs(renderReader.ReadSingle()-1.1f)>1e-6f)throw new Exception("C1 protected and mapped vertex");
 if(renderBytes.Length!=16+6+3+2*(4+72))throw new Exception("C1 packet length");
 Console.WriteLine("PASS C1 render clip topology, exact protected vertex and mapped displacement");
+
+var c2Game="chara/equipment/e6119/model/c0201e6119_dwn.mdl";
+var c2Actual=@"C:\Mods\Skirt\model.mdl";
+var c2Resources=new Dictionary<string,HashSet<string>>{{c2Actual,new(){c2Game}},{@"C:\Mods\Other.mdl",new(){"other"}}};
+var c2Found=RenderSourceEvidence.FindActualPaths(c2Resources,c2Game);
+if(c2Found.Length!=1||!RenderSourceEvidence.IsLocalMdl(c2Actual)||RenderSourceEvidence.IsLocalMdl(@"\\server\share\a.mdl")||RenderSourceEvidence.IsLocalMdl(@"\\?\C:\a.mdl")||RenderSourceEvidence.IsLocalMdl(@"C:\a.mdl:stream.mdl"))throw new Exception("C2 path validation");
+if(RenderSourceEvidence.Verdict(c2Actual,c2Found,true,256)!="Source evidence agrees; GPU binding unverified"||
+RenderSourceEvidence.Verdict(c2Actual,c2Found,false,256)!="Preview differs from resolved file"||
+RenderSourceEvidence.Verdict(c2Actual,c2Found,true,255)!="File equal; live metadata unverified or different"||
+RenderSourceEvidence.Verdict(c2Actual,[],true,256)!="Loaded path not reported"||
+RenderSourceEvidence.Verdict("other",c2Found,true,256)!="Collection and loaded paths differ")throw new Exception("C2 evidence classification");
+Console.WriteLine("PASS C2 resource path association and conservative evidence verdict");

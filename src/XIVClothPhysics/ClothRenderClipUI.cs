@@ -37,6 +37,7 @@ public sealed partial class Plugin {
                 }catch(Exception ex){CancelC1("Clip failed: "+ex.Message);}
             }
         }
+        DrawC2();
         if(!ImGui.CollapsingHeader(T("C1 渲染連接驗證","C1 render bridge evidence")))return;
         if(c1Clip==null){
             if(!ready)ImGui.TextWrapped(T("需完整布料 Mesh、有效角色骨骼、動態固定點及姿勢同步；先啟動物理。","Requires whole cloth, valid actor bones, dynamic pins, pose sync and running physics."));

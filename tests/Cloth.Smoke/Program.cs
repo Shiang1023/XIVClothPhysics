@@ -482,3 +482,21 @@ if(surfaceSolver.SurfaceProjections==0||surfaceSolver.SurfaceResidual==null||sur
 surfaceSolver.Step(dt,surfSettings,Vector3.Zero,Quaternion.Identity,surfCaps,surfaceContact:false);
 if(surfaceSolver.SurfaceProjections!=0||surfaceSolver.SurfaceResidual!=null)throw new Exception("surface disable diagnostics");
 Console.WriteLine("PASS discrete capsule triangle interior/edge contacts, pin protection, blocked diagnostics and optional solver integration");
+
+var reliefPoints=new[]{new Vector3(-.1f,0,0),new Vector3(.1f,0,0),new Vector3(0,.15f,0),new Vector3(0,.2f,0),new Vector3(-.1f,.15f,0)};
+var reliefSolver=new GarmentXpbd(reliefPoints,new[]{0,1,2,0,2,4,2,3,4},new[]{true,true,true,true,false},.4f);
+if(!reliefSolver.IsReliefEligible(2)||reliefSolver.IsReliefEligible(3)||reliefSolver.IsReliefEligible(4))throw new Exception("anchor relief eligibility");
+var reliefTargets=(Vector3[])reliefSolver.Rest.Clone();
+var reliefCaps=new[]{new BodyCapsule(new(0,.15f,-.01f),new(0,.15f,-.01f),.035f)};
+var reliefSettings=new ClothSettings{Gravity=0,Body=true,Self=false,Iterations=10};
+reliefSolver.Step(dt,reliefSettings,Vector3.Zero,Quaternion.Identity,reliefCaps,targets:reliefTargets);
+float reliefBefore=reliefSolver.MaxPinnedPenetration;
+reliefSolver.Reset(Vector3.Zero,Quaternion.Identity,reliefTargets);
+reliefSolver.Step(dt,reliefSettings,Vector3.Zero,Quaternion.Identity,reliefCaps,targets:reliefTargets,pinRelief:true,pinReliefLimit:.02f);
+if(reliefSolver.RelievedPins!=1||reliefSolver.MaxPinRelief>.020001f||reliefSolver.MaxPinnedPenetration>=reliefBefore||
+   reliefSolver.P[reliefSolver.VertexToNode[3]]!=reliefPoints[3]||reliefSolver.P[reliefSolver.VertexToNode[4]]!=reliefPoints[4])
+    throw new Exception("bounded pin relief, overlap improvement or protected anchor drift");
+reliefSettings.Body=false;
+reliefSolver.Step(dt,reliefSettings,Vector3.Zero,Quaternion.Identity,reliefCaps,targets:reliefTargets,pinRelief:true);
+if(reliefSolver.RelievedPins!=0||reliefSolver.P[reliefSolver.VertexToNode[2]]!=reliefPoints[2])throw new Exception("pin relief bypass");
+Console.WriteLine("PASS optional bounded lower-anchor target relief and hard-pin protection");

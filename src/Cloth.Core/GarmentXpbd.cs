@@ -11,6 +11,32 @@ public sealed class GarmentXpbd {
     readonly List<Cloth.Constraint> stretch=new(),bend=new();
     readonly GarmentContacts contacts;
     readonly (int,int,int)[] surfaceFaces;
+    readonly bool[] reliefEligible;
+    public int ReliefEligibleCount=>reliefEligible.Count(x=>x);
+    public int RelievedPins {get;private set;}
+    public float MaxPinRelief {get;private set;}
+    public int ResidualPinnedOverlap {get;private set;}
+    public float MaxPinnedPenetration {get;private set;}
+    public bool IsReliefEligible(int renderVertex)=>reliefEligible[VertexToNode[renderVertex]];
+    static float PinDepth(Vector3 point,IReadOnlyList<BodyCapsule> caps,float gap){
+        float depth=0;foreach(var cap in caps)depth=Math.Max(depth,GarmentContacts.Penetration(point,cap,gap));return depth;
+    }
+    static Vector3 RelievePin(Vector3 target,IReadOnlyList<BodyCapsule> caps,float gap,float limit){
+        // Search bounded candidates; never accept a position with worse maximum
+        // proxy overlap. No claim of globally correct side or surface clearance.
+        var best=target;float bestDepth=PinDepth(best,caps,gap);
+        for(int it=0;it<4&&bestDepth>1e-5f;it++){
+            var start=best;
+            foreach(var cap in caps){
+                var projected=cap.Project(start,gap,out bool hit);if(!hit)continue;
+                var candidate=target+GarmentStability.Limit(projected-target,limit);
+                float depth=PinDepth(candidate,caps,gap);
+                if(depth+1e-6f<bestDepth){best=candidate;bestDepth=depth;}
+            }
+            if(best==start)break;
+        }
+        return best;
+    }
     public int SurfaceFaceCount=>surfaceFaces.Length;
     public int SurfaceProjections {get;private set;}
     public GarmentSurfaceContacts.Evidence? SurfaceResidual {get;private set;}
@@ -129,6 +155,16 @@ public sealed class GarmentXpbd {
         var anchored=new HashSet<int>();for(int i=0;i<W.Length;i++)if(used[i]&&W[i]==0)anchored.Add(Find(i));
         var orphan=new HashSet<int>();for(int i=0;i<W.Length;i++)if(used[i]&&W[i]>0&&!anchored.Contains(Find(i))){orphan.Add(Find(i));W[i]=0;}
         OrphanComponents=orphan.Count;
+        reliefEligible=new bool[W.Length];
+        // Only the lower half of the original height-based anchor band, and
+        // only explicitly allowed, referenced cloth. Mask boundaries, unused
+        // vertices, unanchored components and the top half remain hard pins.
+        for(int i=0;i<W.Length;i++){
+            float depth=(hi-Rest[i].Y)/(hi-lo);
+            reliefEligible[i]=W[i]==0&&allowed[i]&&used[i]&&!orphan.Contains(Find(i))&&
+                anchorFraction>0&&depth>anchorFraction*.5f&&depth<=anchorFraction&&
+                MeshClassification.Weight(Rest[i].Y,lo,hi,anchorFraction)==0;
+        }
         if(!W.Any(w=>w>0))throw new ArgumentException("No movable anchored garment particles; review mask/anchors");
         var bends=new HashSet<(int,int)>();
         void Add(List<Cloth.Constraint> list,int a,int b){
@@ -157,6 +193,7 @@ public sealed class GarmentXpbd {
         Array.Fill(contactWeight,1f);SuppressedNodes=0;MinimumContactWeight=1;
         for(int i=0;i<P.Length;i++){P[i]=Prev[i]=Cloth.World(targets?[i]??Rest[i],o,q);V[i]=Vector3.Zero;}
         MaxDisplacement=0;MaxStretchRatio=1;BodyContacts=SelfContacts=0;MaxBodyPenetration=0;SurfaceProjections=0;SurfaceResidual=null;
+        RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
     }
     void ValidateTargets(Vector3[]? targets){if(targets!=null&&(targets.Length!=Rest.Length||targets.Any(p=>!Finite(p)||p.LengthSquared()>10000)))throw new ArgumentException("Invalid skin targets");}
     void Solve(Cloth.Constraint c,float alpha,float length){
@@ -164,7 +201,7 @@ public sealed class GarmentXpbd {
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f){
         ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();
@@ -176,6 +213,9 @@ public sealed class GarmentXpbd {
         if(s.Self&&P.Length>GarmentContacts.MaxSelfNodes)throw new ArgumentException("Self-contact node limit; disable self collision");
         bool surfaceActive=surfaceContact&&s.Body&&capsules!=null&&capsules.Count>0;
         if(surfaceActive&&(surfaceFaces.Length>GarmentSurfaceContacts.MaxFaces||!float.IsFinite(surfaceLimit)||surfaceLimit<.002f||surfaceLimit>.05f))throw new ArgumentException("Unsupported surface contact budget or correction limit");
+        bool reliefActive=pinRelief&&targets!=null&&s.Body&&capsules!=null&&capsules.Count>0;
+        if(reliefActive&&(!float.IsFinite(pinReliefLimit)||pinReliefLimit<.002f||pinReliefLimit>.04f))throw new ArgumentException("Invalid pin relief limit");
+        RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
         SurfaceProjections=0;SurfaceResidual=null;
         UpdateContactWeights(dt,s,o,q,capsules,targets,guide);
         BodyContacts=SelfContacts=0;MaxBodyPenetration=0;Array.Clear(contactNormals);
@@ -184,7 +224,13 @@ public sealed class GarmentXpbd {
         float carry=1-s.Inertia,damp=MathF.Exp(-s.Damping*dt);
         var dq=q*Quaternion.Conjugate(frameRotation);
         for(int i=0;i<P.Length;i++){
-            if(W[i]==0){Prev[i]=P[i];P[i]=Cloth.World(targets?[i]??Rest[i],o,q);V[i]=Vector3.Zero;continue;}
+            if(W[i]==0){
+                Prev[i]=P[i];var target=Cloth.World(targets?[i]??Rest[i],o,q);
+                P[i]=reliefActive&&reliefEligible[i]?RelievePin(target,capsules!,s.Gap,pinReliefLimit):target;
+                float offset=Vector3.Distance(P[i],target);
+                if(offset>1e-6f){RelievedPins++;MaxPinRelief=Math.Max(MaxPinRelief,offset);}
+                V[i]=Vector3.Zero;continue;
+            }
             if(stability!=null){
                 P[i]=stability.Carry(P[i],frameOrigin,o,dq,s.Inertia,dt);
                 V[i]=Vector3.Transform(V[i],dq);
@@ -222,6 +268,7 @@ public sealed class GarmentXpbd {
         for(int i=0;i<P.Length;i++){
             if(W[i]>0){V[i]=(P[i]-Prev[i])/dt;if(contactNormals[i].LengthSquared()>1e-12f)V[i]=GarmentContacts.Friction(V[i]-rootVelocity,contactNormals[i],friction)+rootVelocity;float speed=V[i].Length();if(speed>3)V[i]*=3/speed;
                 if(s.Body&&capsules!=null)foreach(var c in capsules)MaxBodyPenetration=Math.Max(MaxBodyPenetration,GarmentContacts.Penetration(P[i],c,s.Gap));}
+            if(W[i]==0&&s.Body&&capsules!=null){float depth=PinDepth(P[i],capsules,s.Gap);if(depth>1e-5f)ResidualPinnedOverlap++;MaxPinnedPenetration=Math.Max(MaxPinnedPenetration,depth);}
             if(!Finite(P[i])||!Finite(V[i]))throw new InvalidOperationException("Nonfinite garment simulation");
             float error=Vector3.Distance(P[i],Cloth.World(targets?[i]??Rest[i],o,q));
             MaxDisplacement=Math.Max(MaxDisplacement,error);

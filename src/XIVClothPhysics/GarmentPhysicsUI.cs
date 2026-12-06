@@ -11,7 +11,8 @@ public sealed partial class Plugin {
     bool garmentStabilize=true,garmentAnatomicalGpose=true;
     bool garmentAirEnabled,garmentActorVelocityValid,garmentAngularBend;
     float garmentAngularAnimation;
-    bool garmentShapeEnabled;
+    bool garmentShapeEnabled,garmentAdaptiveEnabled;
+    readonly GarmentAdaptiveSettings garmentAdaptive=new();
     readonly GarmentShapeSettings garmentShape=new();
     Vector3 garmentActorVelocity;
     readonly GarmentAirSettings garmentAir=new();
@@ -265,7 +266,7 @@ public sealed partial class Plugin {
                 var worldCapsules=(garmentAppliedPose?.Capsules??garmentLocalCapsules).Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null);garmentAccum-=h;
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -478,6 +479,26 @@ public sealed partial class Plugin {
                 }
                 ImGui.TextWrapped(T("環境風以預覽世界軸為準；零風仍有移動造成的相對氣流。只改氣流，不改其他參數。近似雙面風壓，沒有流體、遮蔽或內部氣壓。","Wind uses preview world axes. Motion creates relative airflow even with zero wind. Preset only changes airflow. Approximate two-sided pressure, no fluid, shielding or internal pressure."));
             }
+            if(ImGui.CollapsingHeader(T("自適應混合物理","Adaptive hybrid physics"))){
+                if(ImGui.Checkbox(T("自適應物理（實驗）","Adaptive physics (experimental)"),ref garmentAdaptiveEnabled))RebaseGarmentExperiment();
+                if(garmentAdaptiveEnabled){
+                    if(ImGui.Checkbox(T("移動時降低自由區動畫導引","Motion-dependent free-region guide"),ref garmentAdaptive.MotionGuide))RebaseGarmentExperiment();
+                    ImGui.SliderFloat(T("移動時裙擺導引最低倍率","Minimum moving hem guide multiplier"),ref garmentAdaptive.MinHemGuide,0,1,"%.3f");
+                    ImGui.SliderFloat(T("完整反應速度 (m/s)","Full response speed (m/s)"),ref garmentAdaptive.MotionSpeed,.5f,6,"%.2f");
+                    ImGui.SliderFloat(T("權重平滑時間 (s)","Weight response time (s)"),ref garmentAdaptive.Response,.03f,.5f,"%.3f");
+                    if(ImGui.Checkbox(T("協調拉伸與布面面積","Coordinate stretch and area"),ref garmentAdaptive.CoordinateMetrics))RebaseGarmentExperiment();
+                    ImGui.SliderFloat(T("約束協調強度","Metric coordination strength"),ref garmentAdaptive.MetricStrength,0,1,"%.3f");
+                    if(!garmentShapeEnabled||!garmentShape.AreaEnabled||garmentShape.AreaStiffness<=0)
+                        ImGui.TextWrapped(T("面積協調需要局部形狀及有效面積約束。","Metric coordination requires active local area constraints."));
+                    if(!garmentSkinPins||!garmentGuideEnabled)ImGui.TextWrapped(T("自適應需要蒙皮動態固定點及動畫導引。","Adaptive policy requires dynamic skin pins and animation guide."));
+                }
+                if(ImGui.Button(T("套用自適應測試","Apply adaptive test"))){
+                    garmentAdaptiveEnabled=true;garmentAdaptive.MotionGuide=garmentAdaptive.CoordinateMetrics=true;
+                    garmentAdaptive.MinHemGuide=.35f;garmentAdaptive.MotionSpeed=2.5f;garmentAdaptive.Response=.12f;garmentAdaptive.MetricStrength=.75f;
+                    RebaseGarmentExperiment();
+                }
+                ImGui.TextWrapped(T("使用解算座標速度近似動態程度，不辨識動作類型。只降低自由區導引；全可動三角面才參與邊長協調。固定點、碰撞、氣流與手動數值不變。","Uses solver-frame speed as a motion proxy, not gait recognition. Reduces free-region guide; coordinates only fully movable faces. Pins, contacts, air and manual values unchanged."));
+            }
             StepGarment();
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
@@ -535,6 +556,11 @@ public sealed partial class Plugin {
             if(garmentShapeEnabled&&!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted){
                 ImGui.TextWrapped($"Local shape | area {(garmentShape.AreaEnabled&&garmentShape.AreaStiffness>0?"ON":"OFF")} | faces {g.AreaCount} | below/above {g.AreaBelow}/{g.AreaAbove} | invalid/degenerate {g.AreaInvalid}");
                 ImGui.TextWrapped($"Area/bind min/max {g.AreaMinRatio:F3}/{g.AreaMaxRatio:F3} | band {garmentShape.MinAreaRatio:F3}–{garmentShape.MaxAreaRatio:F3} | reinforced hinges {g.ReinforcedHinges}");
+            }
+            if(garmentAdaptiveEnabled&&!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted){
+                var metric=g.MetricEvidence;
+                ImGui.TextWrapped($"Adaptive | motion {g.AdaptiveState.Motion:F3} | hem guide multiplier {g.AdaptiveState.HemMultiplier:F3} | rejected motion {g.AdaptiveState.Rejected}");
+                ImGui.TextWrapped($"Metric coordination | eligible {metric.Eligible} | target area conflicts before/after {metric.ConflictsBefore}/{metric.ConflictsAfter} | adjusted edges {metric.ChangedEdges}");
             }
             if(!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted)ImGui.TextWrapped($"Hem spread RMS (pelvis plane) | bind {g.HemRestRadius*1000:F1} mm | target {g.HemTargetRadius*1000:F1} mm | solved {g.HemSolvedRadius*1000:F1} mm");
             if(garmentSkinPins&&garmentGuideEnabled&&!garmentPureSkin)ImGui.TextWrapped($"Hem metric mode {(garmentGuide.Regional?(garmentGuide.SeparateHemMetrics?"split":"shared"):"regional off")} | stretch retention {garmentGuide.MetricRetention(1,false):F3} | bend retention {garmentGuide.MetricRetention(1,true):F3} (distance 1)");

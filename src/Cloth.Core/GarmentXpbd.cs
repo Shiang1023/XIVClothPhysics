@@ -11,6 +11,10 @@ public sealed class GarmentXpbd {
     readonly List<Cloth.Constraint> stretch=new(),bend=new();
     readonly List<GarmentHinge> hinges=new();
     readonly List<GarmentArea> areas=new();
+    readonly GarmentAdaptiveState adaptiveState=new();
+    readonly GarmentMetricCoordinator metricCoordinator;
+    public GarmentAdaptiveState AdaptiveState=>adaptiveState;
+    public GarmentMetricCoordinator.Evidence MetricEvidence=>metricCoordinator.Last;
     public int AreaCount=>areas.Count;
     public int AreaBelow {get;private set;}
     public int AreaAbove {get;private set;}
@@ -212,6 +216,15 @@ public sealed class GarmentXpbd {
             float area=GarmentArea.Measure(Rest[a],Rest[b],Rest[c]);
             if(float.IsFinite(area)&&area>=1e-8f)areas.Add(new(a,b,c,area));
         }
+        var metricEdges=new Dictionary<(int,int),int>();
+        for(int i=0;i<stretch.Count;i++)metricEdges[Key(stretch[i].A,stretch[i].B)]=i;
+        var metricFaces=new List<GarmentMetricCoordinator.Face>();
+        foreach(var face in areas)if(W[face.A]>0&&W[face.B]>0&&W[face.C]>0&&
+            metricEdges.TryGetValue(Key(face.A,face.B),out int ab)&&
+            metricEdges.TryGetValue(Key(face.B,face.C),out int bc)&&
+            metricEdges.TryGetValue(Key(face.C,face.A),out int ca))
+            metricFaces.Add(new(ab,bc,ca,face.RestArea));
+        metricCoordinator=new(stretch.Select(c=>c.L).ToArray(),metricFaces.ToArray());
         airInput=new GarmentAirInput(P.Length);aerodynamics=new GarmentAerodynamics(Rest,surfaceFaces);airVelocity=new Vector3[P.Length];airAcceleration=new Vector3[P.Length];
         diagnosticEdges=opposite.Keys.Select(e=>(A:e.Item1,B:e.Item2,Length:Vector3.Distance(Rest[e.Item1],Rest[e.Item2]))).Where(e=>e.Length>1e-6f).ToArray();
         AnchorDistance=BuildAnchorDistance(Rest.Length,W,diagnosticEdges,Enumerable.Range(0,Rest.Length).Select(Find).ToArray());
@@ -234,7 +247,7 @@ public sealed class GarmentXpbd {
         return MathF.Sqrt(sum/HemCount);
     }
     public void Reset(Vector3 o,Quaternion q,Vector3[]? targets=null){
-        ValidateTargets(targets);sideContacts.Clear();aerodynamics.Clear();airInput.Reset();FrameVerticalSpeed=HemMeanVerticalOffset=0;
+        ValidateTargets(targets);adaptiveState.Reset();metricCoordinator.Clear();sideContacts.Clear();aerodynamics.Clear();airInput.Reset();FrameVerticalSpeed=HemMeanVerticalOffset=0;
         HemTargetRadius=HemSolvedRadius=HemRadius(targets??Rest,Vector3.UnitY);
         frameOrigin=o;frameRotation=q;previousTargets=targets==null?null:(Vector3[])targets.Clone();
         HingeSkipped=0;HingeRmsError=HingeMaxError=0;
@@ -251,12 +264,15 @@ public sealed class GarmentXpbd {
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null,bool angularBend=false,float angularAnimation=0,GarmentShapeSettings? shape=null){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null,bool angularBend=false,float angularAnimation=0,GarmentShapeSettings? shape=null,GarmentAdaptiveSettings? adaptive=null){
         ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();shape?.Sanitize();
         bool guided=guide!=null&&targets!=null;
-        float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i])*contactWeight[i]:1;
+        adaptive?.Sanitize();
+        adaptiveState.Update((o-frameOrigin)/dt,MathF.Abs(Quaternion.Dot(q,frameRotation))<.9238795f,dt,guided?adaptive:null);
+        metricCoordinator.Clear();
+        float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i])*contactWeight[i]*adaptiveState.Influence(AnchorDistance[i]):1;
         float Metric(Cloth.Constraint c,bool bending){float l=guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),bending);return guide.Metric(l,c.L,(AnchorDistance[c.A]+AnchorDistance[c.B])*.5f,bending);}
         if(!float.IsFinite(friction)||friction<0||friction>1)throw new ArgumentException("Invalid friction");
         if(capsules!=null&&(capsules.Count>12||capsules.Any(c=>!Finite(c.A)||!Finite(c.B)||!float.IsFinite(c.Radius)||c.Radius<.005f||c.Radius>.3f)))throw new ArgumentException("Invalid collision capsule");
@@ -338,6 +354,7 @@ public sealed class GarmentXpbd {
         float[]? stretchLengths=null,bendLengths=null;
         if(guided){
             stretchLengths=stretch.Select(c=>Metric(c,false)).ToArray();
+            if(areaActive&&adaptive!=null&&adaptive.CoordinateMetrics)metricCoordinator.Apply(stretchLengths,shape!.MinAreaRatio,shape.MaxAreaRatio,adaptive.MetricStrength);
             if(!useHinges)bendLengths=bend.Select(c=>Metric(c,true)).ToArray();
         }
         foreach(var c in stretch)c.Lambda=0;foreach(var c in bend)c.Lambda=0;

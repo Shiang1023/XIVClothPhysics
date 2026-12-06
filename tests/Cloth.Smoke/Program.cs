@@ -724,3 +724,44 @@ if(!float.IsFinite(shapeSim.AreaMinRatio)||shapeSim.P.Where((v,i)=>shapeSim.W[i]
 shapeSim.Step(dt,shapeTestSettings,Vector3.Zero,Quaternion.Identity,angularBend:true);
 if(shapeSim.ReinforcedHinges!=0||shapeSim.AreaBelow!=0||shapeSim.AreaAbove!=0)throw new Exception("shape bypass");
 Console.WriteLine("PASS local area band, compression/extension, pins, bounded shifts, crease ramp and optional integration");
+
+var adaptSettings=new GarmentAdaptiveSettings();
+var adaptState=new GarmentAdaptiveState();
+for(int k=0;k<120;k++)adaptState.Update(new Vector3(3,0,0),false,dt,adaptSettings);
+if(adaptState.HemMultiplier>.36f||adaptState.Influence(0)!=1||adaptState.Influence(1)<.34f)throw new Exception("adaptive motion gradient");
+float previousMotion=adaptState.Motion;
+adaptState.Update(new Vector3(0,-25,0),false,dt,adaptSettings);
+if(!adaptState.Rejected||adaptState.Motion!=previousMotion)throw new Exception("adaptive discontinuity hold");
+for(int k=0;k<120;k++)adaptState.Update(Vector3.Zero,false,dt,adaptSettings);
+if(adaptState.HemMultiplier<.99f)throw new Exception("adaptive recovery");
+adaptState.Update(Vector3.One,false,dt,null);
+if(adaptState.HemMultiplier!=1||adaptState.Motion!=0)throw new Exception("adaptive bypass");
+var metricRest=new[]{.1f,.1f,MathF.Sqrt(.02f),.1f};
+var metricFace=new GarmentMetricCoordinator.Face(0,1,2,.005f);
+var metricTest=new GarmentMetricCoordinator(metricRest,new[]{metricFace});
+var metricLengths=metricRest.Select(x=>x*1.8f).ToArray();
+metricTest.Apply(metricLengths,.85f,1.25f,1);
+if(metricTest.Last.ConflictsBefore!=1||metricTest.Last.ConflictsAfter!=0||metricTest.Last.ChangedEdges!=3||metricLengths[3]!=metricRest[3]*1.8f)
+    throw new Exception("adaptive metric conflict or excluded edge");
+metricLengths=metricRest.Select(x=>x*.4f).ToArray();
+metricTest.Apply(metricLengths,.85f,1.25f,1);
+if(metricTest.Last.ConflictsAfter!=0)throw new Exception("adaptive metric compression");
+metricLengths=metricRest.Select(x=>x*1.8f).ToArray();var metricUnchanged=(float[])metricLengths.Clone();
+metricTest.Apply(metricLengths,.85f,1.25f,0);
+if(!metricLengths.SequenceEqual(metricUnchanged)||metricTest.Last.ChangedEdges!=0)throw new Exception("adaptive metric strength zero");
+if(GarmentMetricCoordinator.Area(3,1,1)!=0)throw new Exception("invalid metric triangle");
+var adaptiveSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var adaptiveTargets=(Vector3[])adaptiveSim.Rest.Clone();
+var adaptiveClothSettings=new ClothSettings{Gravity=0,Body=false,Self=false,Bend=.8f};
+var adaptiveGuide=new GarmentAnimationGuide{PosedLengths=true,Regional=true};
+adaptiveSim.Step(dt,adaptiveClothSettings,Vector3.Zero,Quaternion.Identity,targets:adaptiveTargets,guide:adaptiveGuide,angularBend:true,shape:new GarmentShapeSettings(),adaptive:adaptSettings);
+if(adaptiveSim.MaxDisplacement>1e-5f||adaptiveSim.MetricEvidence.ConflictsAfter!=0)throw new Exception("adaptive rest equilibrium");
+for(int k=0;k<30;k++){
+    var origin=new Vector3((k+1)*dt*2,0,0);
+    adaptiveSim.Step(dt,adaptiveClothSettings,origin,Quaternion.Identity,targets:adaptiveTargets,guide:adaptiveGuide,angularBend:true,shape:new GarmentShapeSettings(),adaptive:adaptSettings);
+    if(adaptiveSim.P.Where((v,i)=>adaptiveSim.W[i]==0&&v!=adaptiveSim.Rest[i]+origin).Any())throw new Exception("adaptive moving pins");
+}
+if(adaptiveSim.AdaptiveState.HemMultiplier>=1||!float.IsFinite(adaptiveSim.MaxDisplacement))throw new Exception("adaptive integration");
+adaptiveSim.Reset(Vector3.Zero,Quaternion.Identity);
+if(adaptiveSim.AdaptiveState.HemMultiplier!=1||adaptiveSim.MetricEvidence.Eligible!=0)throw new Exception("adaptive reset");
+Console.WriteLine("PASS adaptive motion gradient, discontinuity, recovery, metric conflict coordination, excluded edges and pins");

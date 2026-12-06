@@ -41,6 +41,22 @@ def inspect(ctrl, manifest):
     report = {"schema":1,"model":manifest["model"],"candidate_events":len(events),
               "processed":0,"truncated":len(events)>MAX_EVENTS,"events":[],
               "warning":"Capture-local IDs only; index/layout matches do not establish actor identity, exclusivity or live addresses."}
+    pixel = None
+    if globals().get("C4_PIXEL") is not None:
+        from c4_draws import pixel_counts
+        resource, x, y = C4_PIXEL
+        try:
+            texture = next((t for t in ctrl.GetTextures() if str(t.resourceId) == resource), None)
+            if texture is None or type(x) is not int or type(y) is not int or not (0 <= x < texture.width and 0 <= y < texture.height):
+                raise ValueError("Unknown texture or coordinates outside mip 0")
+            last = max(a.eventId for a in walk(ctrl.GetRootActions()))
+            ctrl.SetFrameEvent(last, True)
+            history = ctrl.PixelHistory(texture.resourceId, x, y, rd.Subresource(0, 0, 0), rd.CompType.Typeless)
+            pixel = pixel_counts(history)
+            events.sort(key=lambda action: action.eventId not in pixel)
+            report["c4_pixel"] = {"texture": resource, "x": x, "y": y, "history_events": len(pixel)}
+        except Exception as exc:
+            report["c4_pixel"] = {"error": str(exc)}
     for a in events[:MAX_EVENTS]:
         row = {"event":int(a.eventId),"count":int(a.numIndices),"start":int(a.indexOffset),
                "base_vertex":int(a.baseVertex),"instances":int(a.numInstances)}
@@ -100,6 +116,8 @@ def inspect(ctrl, manifest):
         from c3_summary import summarize
         from c4_audit import audit_bindings
         summary=summarize(report,manifest)
+        from c4_draws import target_draws
+        report["c4_target_draws"] = target_draws(report, manifest, summary, pixel)
         draws={int(a.eventId):a for a in walk(ctrl.GetRootActions()) if a.flags & rd.ActionFlags.Drawcall}
         def inspect_binding(event):
             a=draws[event]
@@ -129,6 +147,10 @@ def main():
         print("Lab validation:",validate(result["report"]))
     print("B6 exact position draws:",sum(any(m.get("position_evidence",{}).get("status")=="exact position bytes" for m in row.get("matches",[])) for row in rows))
     if "c4_binding_audit" in result["report"]:
+        if "c4_pixel" in result["report"]:
+            print("Pixel history:", result["report"]["c4_pixel"])
+        for draw in result["report"]["c4_target_draws"]:
+            print("C4 exact draw:", draw)
         audit=result["report"]["c4_binding_audit"]
         print("C4:",audit["status"],"| draws inspected",audit["inspected_draw_events"],"/",audit["total_draw_events"],"| errors",audit["inspection_errors"])
         for resource in audit["resources"]:

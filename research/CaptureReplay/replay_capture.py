@@ -106,6 +106,9 @@ def main():
         except Exception:result["error"]=traceback.format_exc()
     pyrenderdoc.Replay().BlockInvoke(replay)
     if "error" in result:raise RuntimeError(result["error"])
+    if manifest.get("c3"):
+        from c3_summary import summarize
+        result["report"]["c3_summary"]=summarize(result["report"],manifest)
     OUTPUT.write_text(json.dumps(result["report"],indent=2),encoding="utf-8")
     rows=result["report"]["events"]
     print("B5 processed",len(rows),"events; exact index matches",sum(bool(x.get("matches")) for x in rows))

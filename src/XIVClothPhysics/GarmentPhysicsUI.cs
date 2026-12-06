@@ -11,6 +11,8 @@ public sealed partial class Plugin {
     bool garmentStabilize=true,garmentAnatomicalGpose=true;
     bool garmentAirEnabled,garmentActorVelocityValid,garmentAngularBend;
     float garmentAngularAnimation;
+    bool garmentShapeEnabled;
+    readonly GarmentShapeSettings garmentShape=new();
     Vector3 garmentActorVelocity;
     readonly GarmentAirSettings garmentAir=new();
     bool garmentSkinOverlay=true,garmentSkinPins,garmentPureSkin,garmentGuideEnabled=true;
@@ -263,7 +265,7 @@ public sealed partial class Plugin {
                 var worldCapsules=(garmentAppliedPose?.Capsules??garmentLocalCapsules).Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null);garmentAccum-=h;
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -329,6 +331,23 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("阻尼","Damping"),ref garmentSettings.Damping,0,12);
             ImGui.SliderFloat(T("慣性","Inertia"),ref garmentSettings.Inertia,0,1);
             ImGui.SliderInt(T("解算迭代次數","Iterations"),ref garmentSettings.Iterations,3,15);
+            }
+            if(ImGui.CollapsingHeader(T("局部布料形狀與挺度","Local fabric shape and stiffness"))){
+                if(ImGui.Checkbox(T("局部形狀維持（實驗）","Local shape preservation (experimental)"),ref garmentShapeEnabled))RebaseGarmentExperiment();
+                if(garmentShapeEnabled){
+                    ImGui.Checkbox(T("布面面積約束","Triangle area constraints"),ref garmentShape.AreaEnabled);
+                    ImGui.SliderFloat(T("面積約束硬度","Area stiffness"),ref garmentShape.AreaStiffness,0,1,"%.3f");
+                    ImGui.SliderFloat(T("原始面積下限比例","Minimum bind area ratio"),ref garmentShape.MinAreaRatio,.5f,1,"%.3f");
+                    ImGui.SliderFloat(T("原始面積上限比例","Maximum bind area ratio"),ref garmentShape.MaxAreaRatio,1,4,"%.3f");
+                    ImGui.SliderFloat(T("原始皺褶挺度加成","Rest crease stiffness boost"),ref garmentShape.CreaseBoost,0,5,"%.3f");
+                    if(!garmentAngularBend)ImGui.TextWrapped(T("皺褶挺度需要二面角彎曲。","Crease reinforcement requires dihedral bending."));
+                }
+                if(ImGui.Button(T("套用百褶布料測試","Apply pleated fabric test"))){
+                    garmentShapeEnabled=true;garmentShape.AreaEnabled=true;garmentShape.AreaStiffness=.75f;
+                    garmentShape.MinAreaRatio=.85f;garmentShape.MaxAreaRatio=1.25f;garmentShape.CreaseBoost=2;
+                    RebaseGarmentExperiment();
+                }
+                ImGui.TextWrapped(T("基於原始布面面積範圍與原始折角的局部約束，不直接向外推裙擺。碰撞仍最後處理；不保證無翻面或塌陷。測試按鈕只改本區設定。","Local bind-area band and rest-crease reinforcement, not outward expansion. Contacts remain last; no inversion or collapse guarantee. Preset changes this section only."));
             }
             if(ImGui.CollapsingHeader(T("慣性與形狀回復","Inertia and shape recovery"))){
             if(ImGui.Checkbox(T("限制慣性並加入形狀回復","Bound inertia and add rest recovery"),ref garmentStabilize))RestartGarment(true);
@@ -513,6 +532,10 @@ public sealed partial class Plugin {
                 ImGui.TextWrapped($"Air acceleration max {air.MaxAcceleration:F2} m/s² | mean Y {air.MeanVerticalAcceleration:F2} m/s² | capped nodes {air.LimitedNodes} | hem mean Y offset {g.HemMeanVerticalOffset*1000:F1} mm");
             }
             if(garmentAngularBend&&!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted)ImGui.TextWrapped($"Dihedral bend | hinges {g.HingeCount} | invalid final hinges {g.HingeSkipped} | angle error RMS/max {g.HingeRmsError*180/MathF.PI:F1}/{g.HingeMaxError*180/MathF.PI:F1} deg | animation {garmentAngularAnimation:F2}");
+            if(garmentShapeEnabled&&!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted){
+                ImGui.TextWrapped($"Local shape | area {(garmentShape.AreaEnabled&&garmentShape.AreaStiffness>0?"ON":"OFF")} | faces {g.AreaCount} | below/above {g.AreaBelow}/{g.AreaAbove} | invalid/degenerate {g.AreaInvalid}");
+                ImGui.TextWrapped($"Area/bind min/max {g.AreaMinRatio:F3}/{g.AreaMaxRatio:F3} | band {garmentShape.MinAreaRatio:F3}–{garmentShape.MaxAreaRatio:F3} | reinforced hinges {g.ReinforcedHinges}");
+            }
             if(!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted)ImGui.TextWrapped($"Hem spread RMS (pelvis plane) | bind {g.HemRestRadius*1000:F1} mm | target {g.HemTargetRadius*1000:F1} mm | solved {g.HemSolvedRadius*1000:F1} mm");
             if(garmentSkinPins&&garmentGuideEnabled&&!garmentPureSkin)ImGui.TextWrapped($"Hem metric mode {(garmentGuide.Regional?(garmentGuide.SeparateHemMetrics?"split":"shared"):"regional off")} | stretch retention {garmentGuide.MetricRetention(1,false):F3} | bend retention {garmentGuide.MetricRetention(1,true):F3} (distance 1)");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Max vs skin target {g.MaxGuideError*1000:F1} mm | max edge vs animated {g.MaxAnimatedEdgeRatio:F3} | animation guide {(garmentGuideEnabled?"on":"off")}");

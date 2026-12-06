@@ -689,3 +689,38 @@ angularSettings.Gravity=9.8f;
 for(int k=0;k<30;k++)angularSim.Step(dt,angularSettings,Vector3.Zero,Quaternion.Identity,angularBend:true);
 if(!float.IsFinite(angularSim.HingeRmsError)||angularSim.HemRmsOffset<=0||angularSim.P.Where((v,i)=>angularSim.W[i]==0&&v!=angularSim.Rest[i]).Any())throw new Exception("angular solver gravity / pins");
 Console.WriteLine("PASS signed dihedral gradients, bounded projection, degenerate guard, equilibrium and pins");
+
+var areaTest=new GarmentArea(0,1,2,.005f);
+var areaPoints=new[]{Vector3.Zero,new Vector3(.1f,0,0),new Vector3(0,.03f,0)};
+var areaWeights=new[]{0f,0f,1f};
+areaTest.Begin();
+for(int k=0;k<40;k++){
+    var before=areaPoints[2];
+    if(!areaTest.Solve(areaPoints,areaWeights,.85f,1.25f,0,.003f))throw new Exception("area compression solve");
+    if(areaPoints[0]!=Vector3.Zero||areaPoints[1]!=new Vector3(.1f,0,0)||Vector3.Distance(before,areaPoints[2])>.003001f)throw new Exception("area pin or cap");
+}
+if(MathF.Abs(areaTest.Ratio(areaPoints)-.85f)>1e-4f)throw new Exception("area lower band convergence");
+areaPoints[2]=new Vector3(0,.2f,0);areaTest.Begin();
+for(int k=0;k<40;k++)areaTest.Solve(areaPoints,areaWeights,.85f,1.25f,0,.003f);
+if(MathF.Abs(areaTest.Ratio(areaPoints)-1.25f)>1e-4f)throw new Exception("area upper band convergence");
+areaPoints[2]=new Vector3(0,.1f,0);areaTest.Begin();var areaBefore=areaPoints[2];
+areaTest.Solve(areaPoints,areaWeights,.85f,1.25f,0,.003f);
+if(areaPoints[2]!=areaBefore)throw new Exception("area band no force");
+areaPoints[2]=Vector3.Zero;
+if(areaTest.Solve(areaPoints,areaWeights,.85f,1.25f,0,.003f))throw new Exception("degenerate area guard");
+if(GarmentShapeSettings.CreaseWeight(0)!=0||GarmentShapeSettings.CreaseWeight(MathF.PI/2)!=1||
+   MathF.Abs(GarmentShapeSettings.CreaseWeight(MathF.PI/4)-.5f)>1e-5f)throw new Exception("rest crease ramp");
+var shapeParams=new GarmentShapeSettings{AreaStiffness=float.NaN,MinAreaRatio=2,MaxAreaRatio=0,CreaseBoost=9};
+shapeParams.Sanitize();
+if(shapeParams.AreaStiffness!=.75f||shapeParams.MinAreaRatio!=1||shapeParams.MaxAreaRatio!=1||shapeParams.CreaseBoost!=5)throw new Exception("shape sanitation");
+var shapeSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+var shapeTestSettings=new ClothSettings{Gravity=0,Body=false,Self=false,Bend=.8f};
+var shapeDefaults=new GarmentShapeSettings();
+shapeSim.Step(dt,shapeTestSettings,Vector3.Zero,Quaternion.Identity,angularBend:true,shape:shapeDefaults);
+if(shapeSim.AreaCount==0||shapeSim.AreaBelow!=0||shapeSim.AreaAbove!=0||shapeSim.MaxDisplacement>1e-5f)throw new Exception("shape rest equilibrium");
+shapeTestSettings.Gravity=9.8f;
+for(int k=0;k<30;k++)shapeSim.Step(dt,shapeTestSettings,Vector3.Zero,Quaternion.Identity,angularBend:true,shape:shapeDefaults);
+if(!float.IsFinite(shapeSim.AreaMinRatio)||shapeSim.P.Where((v,i)=>shapeSim.W[i]==0&&v!=shapeSim.Rest[i]).Any())throw new Exception("shape solver gravity and pins");
+shapeSim.Step(dt,shapeTestSettings,Vector3.Zero,Quaternion.Identity,angularBend:true);
+if(shapeSim.ReinforcedHinges!=0||shapeSim.AreaBelow!=0||shapeSim.AreaAbove!=0)throw new Exception("shape bypass");
+Console.WriteLine("PASS local area band, compression/extension, pins, bounded shifts, crease ramp and optional integration");

@@ -244,10 +244,10 @@ public sealed partial class Plugin {
             ImGui.TextUnformatted(T("3. 衣物物理預覽","3. Garment physics preview"));
             if(developerMode)ImGui.TextWrapped(T("使用目前選取的實際網格。先確認只有布料，再建立解算器。僅 CPU 預覽；支援近似膠囊及粒子碰撞，無蒙皮或遊戲寫回。","Uses the selected actual mesh. Confirm cloth only before initialization. CPU preview with approximate capsule and particle contacts; no skinning or game writes."));
             if(garment!=null&&(!ReferenceEquals(garmentSource,current)||!garmentFaces.SequenceEqual(current.SelectedFaces)))ResetGarmentPreview();
-            if(developerMode){
+            if(ImGui.CollapsingHeader(T("固定點與網格設定","Anchors and mesh settings"))){
             if(ImGui.SliderFloat(T("腰部固定高度比例","Top anchor fraction"),ref garmentAnchor,0,.80f)){ResetGarmentPreview();}
             if(ImGui.Checkbox(T("合併完全重合的接縫頂點","Weld exact coincident seams"),ref garmentWeld))ResetGarmentPreview();
-            if(ImGui.Button(T("確認布料並啟動 XPBD","Confirm cloth and start XPBD")))InitGarment(current);
+            if(ImGui.Button(T("確認布料並依目前設定啟動","Confirm cloth and start with current settings")))InitGarment(current);
             ImGui.SameLine();if(ImGui.Button(T("重置 XPBD","Reset XPBD"))){RestartGarment();}
             }
             if(!developerMode){
@@ -265,22 +265,22 @@ public sealed partial class Plugin {
             }
             if(garment==null){ImGui.TextWrapped(garmentStatus);return;}
             var g=garment;
-            if(developerMode){
+            if(ImGui.CollapsingHeader(T("動作來源","Motion source"))){
             string[] motions=[T("靜止","Stand"),T("模擬擺動","Synthetic sway"),T("角色根節點","Live root motion")];
             for(int i=0;i<motions.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(motions[i],garmentMotion==i)&&garmentMotion!=i){garmentMotion=i;RestartGarment();}}
             }
             DrawGarmentActorSelection();
             if(ImGui.Checkbox(T("執行 XPBD","Run XPBD"),ref garmentRun)){garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentHaveRoot=false;}
             if(garmentBoneCollision&&garmentSettings.Body){ImGui.SameLine();if(ImGui.Button(T("站立時重新校準骨盆","Recalibrate pelvis while standing")))RestartGarment();}
-            if(developerMode){
+            if(ImGui.CollapsingHeader(T("基本物理參數","Basic physics parameters"))){
             ImGui.SliderFloat(T("重力 (m/s²)","Gravity"),ref garmentSettings.Gravity,0,20);
             ImGui.SliderFloat(T("拉伸硬度","Stretch stiffness"),ref garmentSettings.Stretch,0,1);
             ImGui.SliderFloat(T("彎曲阻力（近似）","Approximate bend"),ref garmentSettings.Bend,0,1);
             ImGui.SliderFloat(T("阻尼","Damping"),ref garmentSettings.Damping,0,12);
             ImGui.SliderFloat(T("慣性","Inertia"),ref garmentSettings.Inertia,0,1);
             ImGui.SliderInt(T("解算迭代次數","Iterations"),ref garmentSettings.Iterations,3,15);
-            ImGui.Separator();
-            ImGui.TextUnformatted(T("B7.6 動畫穩定化","B7.6 animation stabilization"));
+            }
+            if(ImGui.CollapsingHeader(T("慣性與形狀回復","Inertia and shape recovery"))){
             if(ImGui.Checkbox(T("限制慣性並加入形狀回復","Bound inertia and add rest recovery"),ref garmentStabilize))RestartGarment(true);
             ImGui.SliderFloat(T("垂直慣性倍率","Vertical inertia multiplier"),ref garmentStability.VerticalInertia,0,1);
             ImGui.SliderFloat(T("旋轉慣性倍率","Rotation inertia multiplier"),ref garmentStability.RotationInertia,0,1);
@@ -293,17 +293,22 @@ public sealed partial class Plugin {
                 garmentStability.VerticalInertia=.35f;garmentStability.RotationInertia=.35f;garmentStability.Recovery=12;garmentStability.MaxLagSpeed=1.5f;
                 garmentStabilize=true;RestartGarment(true);
             }
+            }
+            if(ImGui.CollapsingHeader(T("預覽顯示","Preview display"))){
             ImGui.SliderFloat(T("預覽縮放","Zoom"),ref garmentZoom,.6f,3);
             ImGui.SliderFloat(T("水平視角","Yaw"),ref garmentYaw,-MathF.PI,MathF.PI);
             ImGui.SliderFloat(T("垂直視角","Pitch"),ref garmentPitch,-1.45f,1.45f);
             ImGui.Checkbox(T("原形對照","Rest overlay"),ref garmentRest);ImGui.SameLine();ImGui.Checkbox(T("顯示固定點","Anchors"),ref garmentAnchors);
-            ImGui.Separator();
-            ImGui.TextUnformatted(T("B7.5 碰撞設定","B7.5 collision settings"));
+            ImGui.Checkbox(T("顯示碰撞體","Show capsules"),ref garmentShowCapsules);
+            ImGui.Checkbox(T("預覽顯示骨盆姿勢旋轉","Preview pelvis orientation"),ref garmentPoseView);
+            ImGui.Checkbox(T("顯示分區粒子","Show region particles"),ref garmentShowRegions);
+            ImGui.Checkbox(T("顯示受抑制粒子（紅色）","Show suppressed particles (red)"),ref garmentShowSuppression);
+            if(ImGui.Checkbox(T("顯示蒙皮參考網格（紫色）","Show skinned reference (purple)"),ref garmentSkinOverlay)){garmentNextBoneSample=0;if(!garmentSkinOverlay&&!garmentSkinPins)garmentSkinRender=[];}
+            }
+            if(ImGui.CollapsingHeader(T("身體與布料碰撞","Body and cloth collision"))){
             if(ImGui.Checkbox(T("身體膠囊碰撞","Body capsule collision"),ref garmentSettings.Body))RestartGarment();
             if(ImGui.Checkbox(T("布料粒子自碰撞","Particle self contact"),ref garmentSettings.Self))RestartGarment();
             if(ImGui.Checkbox(T("實際腿部骨骼（實驗性）","Sample live leg bones (experimental)"),ref garmentBoneCollision))RestartGarment();
-            ImGui.Checkbox(T("顯示碰撞體","Show capsules"),ref garmentShowCapsules);
-            ImGui.Checkbox(T("預覽顯示骨盆姿勢旋轉","Preview pelvis orientation"),ref garmentPoseView);
             ImGui.SliderFloat(T("骨盆半徑 (m)","Pelvis radius (m)"),ref garmentPelvis,.035f,.16f);
             ImGui.SliderFloat(T("大腿半徑 (m)","Thigh radius (m)"),ref garmentThigh,.035f,.13f);
             ImGui.SliderFloat(T("小腿半徑 (m)","Calf radius (m)"),ref garmentCalf,.025f,.09f);
@@ -311,10 +316,9 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("身體碰撞間距 (m)","Body gap (m)"),ref garmentSettings.Gap,.001f,.008f,"%.3f");
             ImGui.SliderFloat(T("自碰撞距離 (m)","Self contact distance (m)"),ref garmentSelfGap,.001f,.012f,"%.3f");
             ImGui.SliderFloat(T("接觸摩擦（近似）","Contact friction (approximate)"),ref garmentFriction,0,1);
-            ImGui.Separator();
-            ImGui.TextUnformatted(T("B7.6c 蒙皮與碰撞隔離診斷","B7.6c skinning and contact isolation"));
+            }
+            if(ImGui.CollapsingHeader(T("骨骼蒙皮與動畫導引","Skinning and animation guide"))){
             ImGui.TextWrapped(current.SkinStatus);
-            if(ImGui.Checkbox(T("顯示蒙皮參考網格（紫色）","Show skinned reference (purple)"),ref garmentSkinOverlay)){garmentNextBoneSample=0;if(!garmentSkinOverlay&&!garmentSkinPins)garmentSkinRender=[];}
             if(ImGui.Checkbox(T("使用蒙皮動態固定點（實驗）","Use skinned dynamic pins (experimental)"),ref garmentSkinPins))RestartGarment(true);
             if(ImGui.Checkbox(T("純蒙皮對照（不執行物理）","Pure skin comparison (no physics)"),ref garmentPureSkin)){RestartGarment(true);garmentPoseInterrupted=true;}
             if(ImGui.Checkbox(T("動畫導引物理（實驗）","Animation-guided physics (experimental)"),ref garmentGuideEnabled)){RestartGarment(true);garmentPoseInterrupted=true;}
@@ -323,10 +327,12 @@ public sealed partial class Plugin {
             if(ImGui.Checkbox(T("略過自碰撞解算","Bypass self projections"),ref garmentBypassSelf))RebaseGarmentExperiment();
             ImGui.TextWrapped(T("診斷開關：略過碰撞不代表沒有穿模。實際動畫邊長模式會覆蓋下方拉伸與彎曲參考混合，保留數值上下限。","Diagnostic bypass is not collision-free. Posed lengths override stretch/bend reference blends with numeric bounds."));
             ImGui.SliderFloat(T("動畫跟隨強度","Animation follow strength"),ref garmentGuide.Follow,0,1);
-            ImGui.Separator();
-            ImGui.TextUnformatted(T("B7.7 分區動畫控制","B7.7 regional animation control"));
+            ImGui.SliderFloat(T("動畫拉伸參考混合","Animated stretch reference blend"),ref garmentGuide.StretchBlend,0,1);
+            ImGui.SliderFloat(T("動畫彎曲參考混合","Animated bend reference blend"),ref garmentGuide.BendBlend,0,1);
+            ImGui.SliderFloat(T("柔性偏移範圍 (m)","Soft deviation range (m)"),ref garmentGuide.SoftDistance,.02f,.25f);
+            }
+            if(ImGui.CollapsingHeader(T("分區自由布料","Regional free cloth"))){
             if(ImGui.Checkbox(T("分區自由布料（實驗）","Regional free cloth (experimental)"),ref garmentGuide.Regional))RebaseGarmentExperiment();
-            ImGui.Checkbox(T("顯示分區粒子","Show region particles"),ref garmentShowRegions);
             ImGui.SliderFloat(T("近固定點動畫倍率","Near-anchor animation multiplier"),ref garmentGuide.NearAnchor,0,1);
             ImGui.SliderFloat(T("自由裙擺動畫倍率","Free hem animation multiplier"),ref garmentGuide.Hem,0,1);
             ImGui.SliderFloat(T("過渡曲線","Transition power"),ref garmentGuide.TransitionPower,.25f,4);
@@ -340,30 +346,13 @@ public sealed partial class Plugin {
                 RebaseGarmentExperiment();
             }
             ImGui.TextWrapped(T("分區依原始網格到固定點的最短路徑；不改固定點或碰撞優先順序。裙擺邊長比例先保持 1，單獨驗證自由運動。","Regions use bind-mesh distance to pins. Pins and contact priority unchanged. Keep hem metric retention at 1 initially to isolate free motion."));
-            ImGui.Separator();
-            ImGui.TextUnformatted(T("B7.8a 穿模感知動畫導引","B7.8a contact-aware animation guide"));
+            }
+            if(ImGui.CollapsingHeader(T("穿模修正","Overlap correction"))){
             ImGui.Checkbox(T("穿模時降低動畫影響（實驗）","Reduce animation influence on overlap (experimental)"),ref garmentGuide.ContactAware);
-            ImGui.Checkbox(T("顯示受抑制粒子（紅色）","Show suppressed particles (red)"),ref garmentShowSuppression);
             ImGui.SliderFloat(T("穿模抑制深度 (m)","Full suppression depth (m)"),ref garmentGuide.ContactFadeDepth,.002f,.06f);
             ImGui.SliderFloat(T("動畫權重恢復時間常數 (s)","Animation weight recovery time constant (s)"),ref garmentGuide.ContactRecovery,.05f,2);
             ImGui.TextWrapped(T("僅當蒙皮動態固定點、動畫導引及身體碰撞解算啟用時生效。固定點不變；不修改動畫邊長。","Requires dynamic pins, animation guide and body projections. Pins and animation edge lengths unchanged."));
-            ImGui.SliderFloat(T("動畫拉伸參考混合","Animated stretch reference blend"),ref garmentGuide.StretchBlend,0,1);
-            ImGui.SliderFloat(T("動畫彎曲參考混合","Animated bend reference blend"),ref garmentGuide.BendBlend,0,1);
-            ImGui.SliderFloat(T("柔性偏移範圍 (m)","Soft deviation range (m)"),ref garmentGuide.SoftDistance,.02f,.25f);
             ImGui.TextWrapped(T("純蒙皮模式仍需執行 XPBD 開關及有效角色骨骼，但不進行碰撞或物理解算。動畫導引需啟用蒙皮動態固定點；碰撞最後解算，柔性距離非硬限制。","Pure skin needs Run XPBD enabled and valid live bones, but bypasses simulation. Guide requires dynamic pins; contacts solve last, deviation range is soft."));
-            }else{
-                ImGui.SliderFloat(T("動畫跟隨強度","Animation follow strength"),ref garmentGuide.Follow,0,1);
-                if(ImGui.CollapsingHeader(T("預覽顯示","Preview display"))){
-                    ImGui.SliderFloat(T("預覽縮放","Zoom"),ref garmentZoom,.6f,3);
-                    ImGui.SliderFloat(T("水平視角","Yaw"),ref garmentYaw,-MathF.PI,MathF.PI);
-                    ImGui.SliderFloat(T("垂直視角","Pitch"),ref garmentPitch,-1.45f,1.45f);
-                    ImGui.Checkbox(T("顯示碰撞體","Show capsules"),ref garmentShowCapsules);
-                    ImGui.Checkbox(T("顯示蒙皮參考網格（紫色）","Show skinned reference (purple)"),ref garmentSkinOverlay);
-                    ImGui.Checkbox(T("原形對照","Rest overlay"),ref garmentRest);
-                    ImGui.Checkbox(T("顯示固定點","Anchors"),ref garmentAnchors);
-                    ImGui.Checkbox(T("顯示受抑制粒子（紅色）","Show suppressed particles (red)"),ref garmentShowSuppression);
-                    ImGui.Checkbox(T("預覽顯示骨盆姿勢旋轉","Preview pelvis orientation"),ref garmentPoseView);
-                }
             }
             StepGarment();
             if(!developerMode){
@@ -372,7 +361,7 @@ public sealed partial class Plugin {
                 if(garmentPoseEvidence is GarmentXpbd.PoseEvidence brief&&brief.PinnedOverlap>0)ImGui.TextWrapped(T($"注意：{brief.PinnedOverlap} 個固定粒子與碰撞體重疊。",$"Warning: {brief.PinnedOverlap} pinned particles overlap capsule proxies."));
                 if(!garmentRun||garmentPoseInterrupted)ImGui.TextWrapped(garmentSkinStatus);
             }
-            if(developerMode||ImGui.CollapsingHeader(T("詳細診斷","Detailed diagnostics"))){
+            if(ImGui.CollapsingHeader(T("詳細診斷","Detailed diagnostics"))){
             ImGui.TextWrapped(garmentSkinStatus);
             if(garmentPoseEvidence is GarmentXpbd.PoseEvidence evidence){
                 ImGui.TextWrapped($"LBS edge/bind min {evidence.MinEdgeRatio:F3} max {evidence.MaxEdgeRatio:F3} | short (<25%) {evidence.ShortEdges}/{evidence.Edges}");

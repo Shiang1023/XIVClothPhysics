@@ -71,14 +71,16 @@ public sealed partial class Plugin {
     }
     void DrawStaticLift(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("B7.3 Mesh 一鍵選取與靜態上提","B7.3 whole mesh selection and static lift"));
+        ImGui.TextUnformatted(T("2. 選擇布料","2. Select cloth"));
+        if(garment!=null&&!developerMode)ImGui.Checkbox(T("重新選取布料","Edit cloth selection"),ref editClothSelection);
         if(loadedPath.Length==0){ImGui.TextUnformatted(T("先讀取實際渲染資源，再預覽該資源的原版 MDL。","Inspect a render resource, then preview its named vanilla MDL."));return;}
-        ImGui.TextWrapped(T("逐 Mesh / LOD 選取。材質只作提示；皮膚 Mesh 鎖定。選取模式下左鍵點面加入，切換擦除模式後左鍵點面移除；擴張每次只增加一圈共邊且法線角度符合門檻的面。","Select per mesh and LOD. Material is a hint; body meshes stay locked. Left-click to add faces; switch to erase mode and left-click to remove. Grow adds one edge-adjacent ring within the normal-angle threshold."));
+        if(developerMode)ImGui.TextWrapped(T("逐 Mesh / LOD 選取。材質只作提示；皮膚 Mesh 鎖定。選取模式下左鍵點面加入，切換擦除模式後左鍵點面移除；擴張每次只增加一圈共邊且法線角度符合門檻的面。","Select per mesh and LOD. Material is a hint; body meshes stay locked. Left-click to add faces; switch to erase mode and left-click to remove. Grow adds one edge-adjacent ring within the normal-angle threshold."));
         if(liftLods.Length==0){ImGui.TextWrapped(liftStatus);return;}
-        for(int l=0;l<liftLods.Length;l++){if(l>0)ImGui.SameLine();if(ImGui.RadioButton($"LOD{l} ({liftLods[l].Meshes.Sum(m=>m.SelectedFaceCount)} faces)##b72lod",liftLod==l)){liftLod=l;liftSeed=-1;liftConsent=false;}}
+        bool showSelection=developerMode||garment==null||editClothSelection;
+        if(showSelection)for(int l=0;l<liftLods.Length;l++){if(l>0)ImGui.SameLine();if(ImGui.RadioButton($"LOD{l} ({liftLods[l].Meshes.Sum(m=>m.SelectedFaceCount)} faces)##b72lod",liftLod==l)){liftLod=l;liftSeed=-1;liftConsent=false;}}
         var currentLod=liftLods[liftLod];
         if(currentLod.Meshes.Length==0){ImGui.TextWrapped(T("此 LOD 沒有支援的可選 Mesh；請切換其他 LOD。","No supported selectable mesh in this LOD; choose another."));return;}
-        foreach(var part in currentLod.Meshes){
+        if(showSelection)foreach(var part in currentLod.Meshes){
             ImGui.PushID(part.MeshId);
             string label=$"Mesh {part.MeshId} | {part.Points.Length} v | {part.Indices.Length/3} tri | {part.Role}";
             if(ImGui.RadioButton(label,liftMesh==part.MeshId)){liftMesh=part.MeshId;liftSeed=-1;liftConsent=false;}
@@ -86,6 +88,7 @@ public sealed partial class Plugin {
         }
         var current=currentLod.Meshes.FirstOrDefault(m=>m.MeshId==liftMesh)??currentLod.Meshes[0];
         if(liftMesh!=current.MeshId)liftMesh=current.MeshId;
+        if(showSelection){
         if(current.Role==MeshRole.Unknown){
             if(ImGui.Checkbox(T("允許選取未知材質（我已確認不是皮膚）","Allow unknown material (I confirmed it is not skin)"),ref current.AllowUnknown))liftConsent=false;
         }else ImGui.TextWrapped("Material: "+current.Material+" | "+current.Role);
@@ -94,6 +97,7 @@ public sealed partial class Plugin {
         else if(!current.CanSelect)ImGui.TextWrapped(T("先確認此未知材質不是皮膚，再允許手動選取。","Confirm this unknown material is not skin before enabling selection."));
         if(ImGui.Button(T("選取整個目前 Mesh","Select entire current mesh"))&&current.Role==MeshRole.EquipmentCandidate){Array.Fill(current.SelectedFaces,true);liftConsent=false;liftSeed=-1;}
         ImGui.TextWrapped(T("一鍵選取只允許裝備材質候選；請確認這個 Mesh 全部是布料。","Whole mesh selection only for equipment-material candidates; review all geometry."));
+        if(developerMode||ImGui.CollapsingHeader(T("手動選面與靜態測試","Manual face selection and static test"))){
         if(ImGui.RadioButton(T("選取面","Paint add"),!liftErase))liftErase=false;ImGui.SameLine();if(ImGui.RadioButton(T("擦除面","Paint erase"),liftErase))liftErase=true;
         if(ImGui.Button(T("清除目前 Mesh 選面","Clear this mesh"))) {Array.Clear(current.SelectedFaces);liftSeed=-1;liftConsent=false;}
         ImGui.SameLine();if(ImGui.Button(T("擴張一圈","Grow one ring"))&&current.CanSelect){current.SelectedFaces=TriangleRegions.GrowOneRing(current.SelectedFaces,current.Neighbors,current.Normals,liftAngle);liftConsent=false;}
@@ -102,6 +106,7 @@ public sealed partial class Plugin {
         ImGui.SliderFloat(T("水平旋轉","Horizontal view"),ref liftYaw,-MathF.PI,MathF.PI);
         ImGui.SliderFloat(T("垂直旋轉","Vertical view"),ref liftPitch,-1.45f,1.45f);
         ImGui.Checkbox(T("只顯示已選取面","Isolate selected faces"),ref liftIsolate);
+        }
         var p=current.Points;var lo=p[0];var hi=p[0];foreach(var v in p){lo=Vector3.Min(lo,v);hi=Vector3.Max(hi,v);}
         var center=(lo+hi)*.5f;var radius=Math.Max(.05f,(hi-lo).Length()*.5f+liftAmount);
         var size=new Vector2(Math.Max(120,ImGui.GetContentRegionAvail().X),300);
@@ -129,13 +134,16 @@ public sealed partial class Plugin {
             if(face>=0){current.SelectedFaces[face]=!liftErase;liftSeed=face;liftConsent=false;}
         }
         ImGui.Dummy(size);
-        int selectedFaces=liftLods.Sum(l=>l.Meshes.Sum(m=>m.SelectedFaceCount));
+        int reviewFaces=liftLods.Sum(l=>l.Meshes.Sum(m=>m.SelectedFaceCount));
         int selectedMeshes=liftLods.Sum(l=>l.Meshes.Count(m=>m.SelectedFaceCount>0));
         int selectedLods=liftLods.Count(l=>l.Meshes.Any(m=>m.SelectedFaceCount>0));
-        ImGui.TextWrapped($"Selected faces: {selectedFaces} | meshes: {selectedMeshes} | LODs: {selectedLods}/{liftLods.Length}");
+        ImGui.TextWrapped($"Selected faces: {reviewFaces} | meshes: {selectedMeshes} | LODs: {selectedLods}/{liftLods.Length}");
         ImGui.TextWrapped($"Current mesh: {current.SelectedFaceCount} faces | interior movable vertices: {movable} | shared boundary vertices locked: {boundary}");
         ImGui.TextWrapped(T("綠色=選取面及上提預覽，灰色=保護；共享邊界頂點固定。大網格可能抽樣繪製，但點選會檢查完整三角面。","Green=selected faces and lift preview; gray=protected. Shared boundary vertices stay fixed. Large meshes may be draw-sampled; picking checks all faces."));
+        }else ImGui.TextWrapped($"LOD {current.Lod} | Mesh {current.MeshId} | {current.SelectedFaceCount} faces");
         DrawGarmentPhysics(current);
+        if(!developerMode)return;
+        int selectedFaces=liftLods.Sum(l=>l.Meshes.Sum(m=>m.SelectedFaceCount));
         ImGui.Checkbox(T("確認只選目標布料，沒有皮膚／安全褲／襪子","Confirm only target cloth; no skin/shorts/stockings"),ref liftConsent);
         if(loadedLocalModel!=null)ImGui.TextWrapped(T("本機 MOD 來源目前只開放預覽；尚未確認實際 Penumbra 資源完全相同，不可匯出覆蓋檔。","Imported MOD models are preview-only until live source identity is verified; static replacement export is disabled."));
         bool ready=selectedFaces>0&&liftConsent&&loadedLocalModel==null;

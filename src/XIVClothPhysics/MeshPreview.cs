@@ -121,11 +121,12 @@ public sealed partial class Plugin {
     }
     void DrawMeshPreview(){
         ImGui.Separator();
-        ImGui.TextUnformatted(T("V0.5M-B7.3 本機模型與 Mesh 靜態測試","V0.5M-B7.3 local model and static mesh test"));
+        ImGui.TextUnformatted(T("1. 衣物來源","1. Garment source"));
+        if(developerMode||meshParts.Length==0||ImGui.CollapsingHeader(T("更換衣物來源","Change garment source"))){
         ImGui.TextWrapped(T("讀取原版或手動匯入的本機 MDL；非即時渲染網格，未套用動畫或材質可見性。","Vanilla or manually imported local MDL; not live render mesh, animation or material visibility."));
         string[] slots=["Head","Top","Hands","Legs","Feet"];
         for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i)&&meshSlot!=i){meshSlot=i;meshParts=[];meshSelection=-1;meshCandidates=[];searchedPath="";loadedPath="";mdlPath="";resourceSample=null;resourceStatus="Slot changed; sample again";prefixStatus="Not compared";}}
-        DrawMeshResource();
+        if(developerMode||ImGui.CollapsingHeader(T("實際裝備資源（原版）","Actual equipment resource (vanilla)")))DrawMeshResource();
         if(ImGui.Button(T("讀取目前裝備路徑","Read equipment path"))){
             meshParts=[];meshSelection=-1;mdlPath="";meshCandidates=[];searchedPath="";loadedPath="";
             if(client.IsLoggedIn&&objects.LocalPlayer is {} player){var path=SkeletonProbe.VanillaEquipmentPath(player.Address,meshSlot,out meshStatus);if(path!=null)mdlPath=path;}
@@ -144,8 +145,10 @@ public sealed partial class Plugin {
                 if(ImGui.Button(label+"##candidate"))LoadMesh(candidate);
             }
         }
+        }
         if(loadedPath.Length>0)ImGui.TextWrapped((loadedLocalModel!=null?"Local source: "+localLabel+" | ":loadedAlternative?"Alternate preview: ":"Vanilla loaded: ")+loadedPath);
-        if(meshParts.Length==0)return;
+        if(meshParts.Length==0||loadedPath.Length==0){if(garment!=null)ResetGarmentPreview();return;}
+        if(!developerMode){DrawStaticLift();return;}
         if(ImGui.RadioButton(T("全部 Mesh","All meshes"),meshSelection==-1))meshSelection=-1;
         foreach(var part in meshParts){if(ImGui.RadioButton($"Mesh {part.Id}: {part.Points.Length} v / {part.Indices.Length/3} tri",meshSelection==part.Id))meshSelection=part.Id;}
         DrawStaticLift();

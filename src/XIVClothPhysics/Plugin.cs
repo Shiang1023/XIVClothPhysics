@@ -24,6 +24,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly Cloth cloth=new();
     readonly SkeletonProbe bones=new();
     readonly IDataManager data;
+    bool developerMode,editClothSelection;
     bool skirtOnly;
     bool probeEnabled,sideView,english;
     bool followSkeleton,bodyReady,collisionViewSide,showColliders=true;
@@ -92,14 +93,16 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.5M-B7.8a - Preview",ref open);try{if(!draw)return;
-        ImGui.Checkbox("English UI",ref english);
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics v0.5M-B7.8b - Preview",ref open);try{if(!draw)return;
+        ImGui.Checkbox(T("開發者模式（完整參數與診斷）","Developer mode (all settings and diagnostics)"),ref developerMode);
+        ImGui.SameLine();ImGui.Checkbox("English UI",ref english);
         bool showGpose=config.ShowDuringGpose;
         if(ImGui.Checkbox(T("GPose 中保留此插件視窗","Keep this plugin visible in GPose"),ref showGpose)){
             config.ShowDuringGpose=showGpose;pi.UiBuilder.DisableGposeUiHide=showGpose;pi.SavePluginConfig(config);
         }
-        ImGui.TextWrapped($"GPose: {client.IsGPosing} | LocalPlayer: {objects.LocalPlayer!=null} | GPose UI override: {pi.UiBuilder.DisableGposeUiHide}");
+        if(developerMode)ImGui.TextWrapped($"GPose: {client.IsGPosing} | LocalPlayer: {objects.LocalPlayer!=null} | GPose UI override: {pi.UiBuilder.DisableGposeUiHide}");
         DrawMeshPreview();
+        if(!developerMode)return;
         ImGui.TextUnformatted(T("原版裝備 Mesh 唯讀預覽","Vanilla equipment mesh read-only preview"));
         ImGui.TextUnformatted(T($"更新頻率: {(frameMs>0?1000/frameMs:0):F1} Hz | 解算: {solverMs:F3} ms | 子步: {substeps}",$"Update rate: {(frameMs>0?1000/frameMs:0):F1} Hz | Solver: {solverMs:F3} ms | Substeps: {substeps}"));
         ImGui.TextUnformatted(status=="Root position and yaw available"?T("角色位置與轉向可讀取",status):status);ImGui.TextUnformatted(T($"本機角色: {hasPlayer} | 地圖: {zone} | 轉向: {yaw:F2}",$"Local player: {hasPlayer} | Zone: {zone} | yaw: {yaw:F2}"));

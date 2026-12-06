@@ -531,3 +531,23 @@ var sideMovedCaps=new[]{new BodyCapsule(new(1,-.2f,0),new(1,.2f,0),.05f)};
 sideProbe.Begin(sidePoints,sideWeights,sideMovedCaps,dt,.003f,.02f);
 if(sideProbe.HistoryResets!=1)throw new Exception("side discontinuity reset");
 Console.WriteLine("PASS bounded near-surface side history, clear-point protection and discontinuity reset");
+
+var sampleTiming=new GarmentSampleTiming();
+int sampleCount=0;
+for(int i=0;i<600;i++){
+    double now=i/60.0;
+    if(sampleTiming.Due(now,30)){sampleTiming.Record(now,true,.2,.4);sampleCount++;}
+}
+if(sampleCount!=300||Math.Abs(sampleTiming.Rates(599/60.0).AttemptHz-30)>1)throw new Exception("30Hz frame quantized cadence");
+sampleTiming.Reset();sampleCount=0;
+for(int i=0;i<600;i++)if(sampleTiming.Due(i/60.0,120))sampleCount++;
+if(sampleCount!=600)throw new Exception("no catchup above preview update rate");
+sampleTiming.Reset();
+if(!sampleTiming.Due(0,10)||sampleTiming.Due(.05,10)||!sampleTiming.Due(.55,10)||sampleTiming.Due(.55,10))throw new Exception("skip missed reads");
+sampleTiming.Record(.55,false,1,2);sampleTiming.Record(.65,true,3,4);
+if(sampleTiming.Failed!=1||sampleTiming.Valid!=1||sampleTiming.ConsecutiveFailures!=0||sampleTiming.MeanReadMs!=2||Math.Abs(sampleTiming.AgeMs(.7)-50)>1e-6)throw new Exception("sampling evidence");
+sampleTiming.RecordStep(1,2,3);sampleTiming.ForceNext();
+if(!sampleTiming.Due(.66,10)||sampleTiming.SideCorrected!=2||sampleTiming.SolverSteps!=1)throw new Exception("force next preserves totals");
+sampleTiming.Reset();
+if(sampleTiming.Attempts!=0||sampleTiming.SideDetected!=0||sampleTiming.LastValidTime!=-1)throw new Exception("sampling reset");
+Console.WriteLine("PASS bounded sampling cadence, missed-slot skipping, valid/read timing and cumulative side evidence");

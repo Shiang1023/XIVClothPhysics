@@ -33,7 +33,9 @@ public sealed partial class Plugin {
     string garmentStatus="Select a cloth mesh and initialize";
     readonly SkeletonProbe garmentBoneProbe=new();
     BodyCapsule[] garmentLocalCapsules=[];
-    double garmentNextBoneSample,garmentLastValidPose=-1;
+    double garmentLastValidPose=-1;
+    int garmentSampleHz=60;
+    readonly GarmentSampleTiming garmentTiming=new();
     readonly GarmentPoseAlignment garmentAlignment=new();
     bool garmentPoseInterrupted,garmentPoseView=true;
     nint garmentPoseActor;
@@ -52,11 +54,14 @@ public sealed partial class Plugin {
         double now=clock.Elapsed.TotalSeconds;
         if(!client.IsLoggedIn||selectedActor is not GarmentActorSample player||garmentMotion!=2){garmentLocalCapsules=[];garmentCollisionStatus="Select live root motion and a valid actor for bone capsules";return false;}
         if(garmentPoseActor!=player.Key.Address){
-            garmentAlignment.Clear();garmentLocalCapsules=[];garmentLastValidPose=-1;garmentNextBoneSample=0;
+            garmentAlignment.Clear();garmentLocalCapsules=[];garmentLastValidPose=-1;garmentTiming.Reset();
             garmentPoseActor=player.Key.Address;garmentPoseInterrupted=true;
         }
-        bool sampled=now>=garmentNextBoneSample;
-        if(sampled){garmentNextBoneSample=now+.1;garmentBoneProbe.Sample(player.Key.Address,includeSkin:garmentSkinOverlay||garmentSkinPins||garmentPureSkin);}
+        bool sampled=garmentTiming.Due(now,garmentSampleHz);
+        bool needsSkin=garmentSkinOverlay||garmentSkinPins||garmentPureSkin;
+        long sampleTick=sampled?Stopwatch.GetTimestamp():0;
+        if(sampled)garmentBoneProbe.Sample(player.Key.Address,includeSkin:needsSkin);
+        bool sampleValid=false;
         try{
             if(garmentBoneProbe.Space!="Model")throw new ArgumentException(garmentBoneProbe.Status);
             Vector3 Find(string name){
@@ -112,7 +117,8 @@ public sealed partial class Plugin {
             garmentLocalCapsules=candidate;if(sampled||garmentLastValidPose<0)garmentLastValidPose=now;
             float angle=2*MathF.Acos(Math.Clamp(MathF.Abs(frame.Rotation.W),0,1))*180/MathF.PI;
             garmentAlignmentStatus=$"Hip/top raw distance {garmentAlignment.RawDistance:F3} m | hip delta {garmentAlignment.Delta.Length():F3} m (Y {garmentAlignment.Delta.Y:F3}) | pelvis rotation {angle:F1} deg | pose {garmentBoneProbe.PoseIndex}";
-            garmentCollisionStatus="Sampled model-space leg bones (~10 Hz), rigid pelvis alignment";return true;
+            sampleValid=!needsSkin||garmentSkinNodes.Length>0;
+            garmentCollisionStatus=$"Sampled model-space leg bones (limit {(garmentSampleHz==0?"per preview update":garmentSampleHz+" Hz")}), rigid pelvis alignment";return true;
         }catch(Exception ex){
             garmentPoseInterrupted=true;
             double age=garmentLastValidPose<0?double.PositiveInfinity:now-garmentLastValidPose;
@@ -120,6 +126,8 @@ public sealed partial class Plugin {
             garmentAlignmentStatus=$"Hip/top raw distance {garmentAlignment.RawDistance:F3} m | attempted hip delta {garmentAlignment.AttemptedDelta:F3} m | calibration {(garmentAlignment.ReferenceHip.HasValue?"retained":"pending")} | pose {garmentBoneProbe.PoseIndex}";
             garmentCollisionStatus="Bone collision paused: "+ex.Message+(garmentLocalCapsules.Length>0?" | last valid capsules (display only)":"");
             return false;
+        }finally{
+            if(sampled)garmentTiming.Record(now,sampleValid,garmentBoneProbe.ElapsedMs,Stopwatch.GetElapsedTime(sampleTick).TotalMilliseconds);
         }
     }
     void ResetGarmentPreview(){
@@ -131,7 +139,8 @@ public sealed partial class Plugin {
         if(!preserveCalibration){garmentAlignment.Clear();garmentPoseActor=0;}
         garmentPoseEvidence=null;
         garmentSkinRender=[];garmentSkinNodes=[];garmentAppliedSkin=[];garmentSkinStatus="Skin not sampled";
-        garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentNextBoneSample=0;garmentLastValidPose=-1;
+        garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentTiming.ForceNext();garmentLastValidPose=-1;
+        if(!preserveCalibration)garmentTiming.Reset();
         garmentPoseInterrupted=false;garmentAlignmentStatus=preserveCalibration?"Calibration retained; waiting for pose":"Standing calibration pending";
     }
     void RestartGarment(bool preserveCalibration=false){
@@ -224,6 +233,7 @@ public sealed partial class Plugin {
                 Vector3[]? subSkin=null;
                 if(garmentSkinPins){float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit);garmentAccum-=h;
+                garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])garmentSkinNodes.Clone():[];
             garmentAccum=Math.Clamp(garmentAccum,0,h);garmentMs=Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
@@ -307,7 +317,7 @@ public sealed partial class Plugin {
             ImGui.Checkbox(T("預覽顯示骨盆姿勢旋轉","Preview pelvis orientation"),ref garmentPoseView);
             ImGui.Checkbox(T("顯示分區粒子","Show region particles"),ref garmentShowRegions);
             ImGui.Checkbox(T("顯示受抑制粒子（紅色）","Show suppressed particles (red)"),ref garmentShowSuppression);
-            if(ImGui.Checkbox(T("顯示蒙皮參考網格（紫色）","Show skinned reference (purple)"),ref garmentSkinOverlay)){garmentNextBoneSample=0;if(!garmentSkinOverlay&&!garmentSkinPins)garmentSkinRender=[];}
+            if(ImGui.Checkbox(T("顯示蒙皮參考網格（紫色）","Show skinned reference (purple)"),ref garmentSkinOverlay)){garmentTiming.ForceNext();if(!garmentSkinOverlay&&!garmentSkinPins)garmentSkinRender=[];}
             }
             if(ImGui.CollapsingHeader(T("身體與布料碰撞","Body and cloth collision"))){
             if(ImGui.Checkbox(T("身體膠囊碰撞","Body capsule collision"),ref garmentSettings.Body))RestartGarment();
@@ -367,6 +377,17 @@ public sealed partial class Plugin {
             ImGui.TextWrapped(T("僅當蒙皮動態固定點、動畫導引及身體碰撞解算啟用時生效。固定點不變；不修改動畫邊長。","Requires dynamic pins, animation guide and body projections. Pins and animation edge lengths unchanged."));
             ImGui.TextWrapped(T("純蒙皮模式仍需執行 XPBD 開關及有效角色骨骼，但不進行碰撞或物理解算。動畫導引需啟用蒙皮動態固定點；碰撞最後解算，柔性距離非硬限制。","Pure skin needs Run XPBD enabled and valid live bones, but bypasses simulation. Guide requires dynamic pins; contacts solve last, deviation range is soft."));
             }
+            if(ImGui.CollapsingHeader(T("骨骼取樣與效能","Bone sampling and performance"))){
+                int[] rates=[10,30,60,120,0];string[] labels=["10 Hz","30 Hz","60 Hz","120 Hz",T("每次預覽更新","Every preview update")];
+                for(int i=0;i<rates.Length;i++){
+                    if(i>0&&i<4)ImGui.SameLine();
+                    if(ImGui.RadioButton(labels[i],garmentSampleHz==rates[i])&&garmentSampleHz!=rates[i]){
+                        garmentSampleHz=rates[i];garmentTiming.Reset();
+                    }
+                }
+                if(ImGui.Button(T("清除取樣與錯側累計","Reset sample and side totals")))garmentTiming.Reset();
+                ImGui.TextWrapped(T("取樣上限受預覽更新與安全讀取限制；不等於遊戲動畫更新率。120 Hz 及每次更新為效能實驗。解算仍為固定 120 Hz 子步。","Sampling is limited by preview updates and validated reads, not animation FPS. 120 Hz and every-update modes are experiments. Solver substep remains 120 Hz."));
+            }
             StepGarment();
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
@@ -381,6 +402,13 @@ public sealed partial class Plugin {
                 ImGui.TextWrapped($"LBS capsule overlap: movable {evidence.MovableOverlap}/{g.P.Length-g.PinnedCount} ({evidence.MovableDepth*1000:F1} mm), pinned {evidence.PinnedOverlap}/{g.PinnedCount} ({evidence.PinnedDepth*1000:F1} mm)");
             }
             ImGui.TextWrapped(garmentCollisionStatus);
+            double sampleNow=clock.Elapsed.TotalSeconds;
+            var measured=garmentTiming.Rates(sampleNow);
+            string sampleAge=garmentTiming.LastValidTime<0?"N/A":$"{garmentTiming.AgeMs(sampleNow):F1} ms";
+            ImGui.TextWrapped($"Sample attempts {measured.AttemptHz:F1} Hz | valid {measured.ValidHz:F1} Hz (recent 2s, warmup 0.5s) | last interval {garmentTiming.LastIntervalMs:F1} ms | last valid age {sampleAge}");
+            ImGui.TextWrapped($"Sample totals {garmentTiming.Attempts} attempts / {garmentTiming.Valid} valid / {garmentTiming.Failed} rejected | consecutive rejected {garmentTiming.ConsecutiveFailures}");
+            ImGui.TextWrapped($"Bone read last/mean/peak {garmentTiming.LastReadMs:F2}/{garmentTiming.MeanReadMs:F2}/{garmentTiming.PeakReadMs:F2} ms | sampled pose build {garmentTiming.LastBuildMs:F2} ms");
+            ImGui.TextWrapped($"Solver substeps {garmentTiming.SolverSteps} | side totals detected {garmentTiming.SideDetected} / corrected {garmentTiming.SideCorrected} / history resets {garmentTiming.SideResets}");
             if(garmentBoneCollision&&garmentSettings.Body){
                 ImGui.TextWrapped(garmentLegLengths);
                 ImGui.TextWrapped(garmentAlignmentStatus);

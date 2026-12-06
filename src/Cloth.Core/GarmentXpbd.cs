@@ -9,6 +9,11 @@ public sealed class GarmentXpbd {
     public readonly float[] W;
     public readonly int[] VertexToNode;
     readonly List<Cloth.Constraint> stretch=new(),bend=new();
+    readonly List<GarmentHinge> hinges=new();
+    public int HingeCount=>hinges.Count;
+    public int HingeSkipped {get;private set;}
+    public float HingeRmsError {get;private set;}
+    public float HingeMaxError {get;private set;}
     readonly GarmentContacts contacts;
     readonly GarmentSideContacts sideContacts=new();
     public GarmentSideContacts SideContacts=>sideContacts;
@@ -187,6 +192,9 @@ public sealed class GarmentXpbd {
             // Opposite-vertex distance is an approximate bend constraint, not a dihedral-angle solver.
             var side=pair.Value;
             if(side.Count!=2||side[0]==side[1])continue;
+            int a=pair.Key.Item1,b=pair.Key.Item2,c=side[0],d=side[1];
+            if(W[a]+W[b]+W[c]+W[d]>0&&GarmentHinge.Evaluate(Rest[a],Rest[b],Rest[c],Rest[d],out float angle,out _,out _,out _,out _))
+                hinges.Add(new(a,b,c,d,angle));
             var k=Key(side[0],side[1]);
             if(!opposite.ContainsKey(k)&&bends.Add(k))Add(bend,k.Item1,k.Item2);
         }
@@ -216,6 +224,7 @@ public sealed class GarmentXpbd {
         ValidateTargets(targets);sideContacts.Clear();aerodynamics.Clear();airInput.Reset();FrameVerticalSpeed=HemMeanVerticalOffset=0;
         HemTargetRadius=HemSolvedRadius=HemRadius(targets??Rest,Vector3.UnitY);
         frameOrigin=o;frameRotation=q;previousTargets=targets==null?null:(Vector3[])targets.Clone();
+        HingeSkipped=0;HingeRmsError=HingeMaxError=0;
         MaxAnimatedEdgeRatio=1;MaxGuideError=0;HemRmsOffset=HemMaxOffset=HemRmsSpeed=0;
         Array.Fill(contactWeight,1f);SuppressedNodes=0;MinimumContactWeight=1;
         for(int i=0;i<P.Length;i++){P[i]=Prev[i]=Cloth.World(targets?[i]??Rest[i],o,q);V[i]=Vector3.Zero;}
@@ -228,7 +237,7 @@ public sealed class GarmentXpbd {
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null,bool angularBend=false,float angularAnimation=0){
         ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();
@@ -293,17 +302,31 @@ public sealed class GarmentXpbd {
         }
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
+        bool useHinges=angularBend&&hinges.Count>0;
+        angularAnimation=float.IsFinite(angularAnimation)?Math.Clamp(angularAnimation,0,1):0;
+        // Separate angular compliance: not directly equivalent to legacy distance stiffness.
+        float aH=(1-s.Bend)*.015f/(dt*dt);
+        HingeSkipped=0;HingeRmsError=HingeMaxError=0;
+        if(useHinges)foreach(var hinge in hinges){
+            hinge.Lambda=0;hinge.Target=hinge.RestAngle;
+            if(guided&&angularAnimation>0&&hinge.Measure(targets!,out float posed)){
+                float distance=(AnchorDistance[hinge.A]+AnchorDistance[hinge.B]+AnchorDistance[hinge.C]+AnchorDistance[hinge.D])*.25f;
+                float amount=angularAnimation*guide!.MetricRetention(distance,true);
+                hinge.Target=GarmentHinge.Wrap(hinge.RestAngle+GarmentHinge.Wrap(posed-hinge.RestAngle)*amount);
+            }
+        }
         float[]? stretchLengths=null,bendLengths=null;
         if(guided){
             stretchLengths=stretch.Select(c=>Metric(c,false)).ToArray();
-            bendLengths=bend.Select(c=>Metric(c,true)).ToArray();
+            if(!useHinges)bendLengths=bend.Select(c=>Metric(c,true)).ToArray();
         }
         foreach(var c in stretch)c.Lambda=0;foreach(var c in bend)c.Lambda=0;
         for(int it=0;it<s.Iterations;it++){
             if(guided)for(int i=0;i<P.Length;i++)if(W[i]>0)
                 P[i]+=guide!.Correction(P[i],Cloth.World(targets![i],o,q),dt,s.Iterations,Influence(i));
             for(int j=0;j<stretch.Count;j++)Solve(stretch[j],aS,stretchLengths?[j]??stretch[j].L);
-            for(int j=0;j<bend.Count;j++)Solve(bend[j],aB,bendLengths?[j]??bend[j].L);
+            if(useHinges){if(s.Bend>0)foreach(var hinge in hinges)hinge.Solve(P,W,aH,.005f);}
+            else for(int j=0;j<bend.Count;j++)Solve(bend[j],aB,bendLengths?[j]??bend[j].L);
             if(s.Self)SelfContacts+=contacts.SelfProject(P,Rest,W,selfGap);
             if(surfaceActive)SurfaceProjections+=GarmentSurfaceContacts.Project(P,Prev,W,contactNormals,surfaceFaces,capsules!,s.Gap,surfaceLimit);
             if(s.Body&&capsules!=null)for(int i=0;i<P.Length;i++)if(W[i]>0)for(int j=0;j<capsules.Count;j++){
@@ -323,6 +346,11 @@ public sealed class GarmentXpbd {
             float error=Vector3.Distance(P[i],Cloth.World(targets?[i]??Rest[i],o,q));
             MaxDisplacement=Math.Max(MaxDisplacement,error);
             if(W[i]>0&&AnchorDistance[i]>=.75f){HemMaxOffset=Math.Max(HemMaxOffset,error);hemSquared+=error*error;hemSpeedSquared+=V[i].LengthSquared();hemY+=P[i].Y-Cloth.World(targets?[i]??Rest[i],o,q).Y;}
+        }
+        if(useHinges){float sum=0;int valid=0;
+            foreach(var hinge in hinges){if(!hinge.Measure(P,out float angle)){HingeSkipped++;continue;}
+                float error=MathF.Abs(GarmentHinge.Wrap(angle-hinge.Target));sum+=error*error;valid++;HingeMaxError=Math.Max(HingeMaxError,error);}
+            HingeRmsError=valid>0?MathF.Sqrt(sum/valid):0;
         }
         HemMeanVerticalOffset=HemCount>0?hemY/HemCount:0;
         HemTargetRadius=HemRadius(targets??Rest,Vector3.UnitY);

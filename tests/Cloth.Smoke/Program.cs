@@ -659,3 +659,33 @@ spreadSim.Reset(new Vector3(1,2,3),spreadQ);
 spreadSim.Step(dt,new ClothSettings{Gravity=0,Body=false,Self=false},new Vector3(1,2,3),spreadQ);
 if(!float.IsFinite(spreadSim.HemRestRadius)||MathF.Abs(spreadSim.HemSolvedRadius-spreadSim.HemRestRadius)>1e-5f)throw new Exception("hem spread rigid invariance");
 Console.WriteLine("PASS filtered air input, discontinuity rejection, bypass and rigid-invariant hem spread");
+
+var hingePoints=new[]{new Vector3(.03f,.02f,.01f),new Vector3(.2f,.04f,.02f),new Vector3(.1f,.16f,.03f),new Vector3(.09f,-.11f,.09f)};
+if(!GarmentHinge.Evaluate(hingePoints[0],hingePoints[1],hingePoints[2],hingePoints[3],out float hingeAngle,out var hga,out var hgb,out var hgc,out var hgd))throw new Exception("valid hinge");
+var gradients=new[]{hga,hgb,hgc,hgd};
+for(int i=0;i<4;i++)for(int j=0;j<3;j++){
+    var direction=j==0?Vector3.UnitX:j==1?Vector3.UnitY:Vector3.UnitZ;
+    var plus=(Vector3[])hingePoints.Clone();var minus=(Vector3[])hingePoints.Clone();
+    plus[i]+=direction*.00001f;minus[i]-=direction*.00001f;
+    var probeHinge=new GarmentHinge(0,1,2,3,hingeAngle);
+    if(!probeHinge.Measure(plus,out float ap)||!probeHinge.Measure(minus,out float am)||
+       MathF.Abs(GarmentHinge.Wrap(ap-am)/.00002f-Vector3.Dot(gradients[i],direction))>.04f)throw new Exception("dihedral analytical gradient");
+}
+var flatHinge=new GarmentHinge(0,1,2,3,0);
+var hWeights=new[]{0f,0f,1f,1f};
+for(int k=0;k<80;k++){
+    var before=(Vector3[])hingePoints.Clone();
+    if(!flatHinge.Solve(hingePoints,hWeights,0,.005f))throw new Exception("hinge solve");
+    if(hingePoints[0]!=before[0]||hingePoints[1]!=before[1]||hingePoints.Zip(before).Any(pair=>Vector3.Distance(pair.First,pair.Second)>.005001f))throw new Exception("hinge pinned or bounded projection");
+}
+if(!flatHinge.Measure(hingePoints,out float hingeAfter)||MathF.Abs(hingeAfter)>.001f)throw new Exception("hinge convergence");
+if(GarmentHinge.Evaluate(Vector3.Zero,Vector3.Zero,Vector3.UnitX,Vector3.UnitY,out _,out _,out _,out _,out _))throw new Exception("degenerate hinge guard");
+var angularSim=new GarmentXpbd(garmentPoints,garmentIndices,Enumerable.Repeat(true,garmentPoints.Length).ToArray(),.2f);
+if(angularSim.HingeCount==0)throw new Exception("indexed hinge adjacency");
+var angularSettings=new ClothSettings{Gravity=0,Body=false,Self=false,Bend=.8f};
+angularSim.Step(dt,angularSettings,Vector3.Zero,Quaternion.Identity,angularBend:true);
+if(angularSim.MaxDisplacement>1e-5f||angularSim.HingeRmsError>1e-4f)throw new Exception("angular rest equilibrium");
+angularSettings.Gravity=9.8f;
+for(int k=0;k<30;k++)angularSim.Step(dt,angularSettings,Vector3.Zero,Quaternion.Identity,angularBend:true);
+if(!float.IsFinite(angularSim.HingeRmsError)||angularSim.HemRmsOffset<=0||angularSim.P.Where((v,i)=>angularSim.W[i]==0&&v!=angularSim.Rest[i]).Any())throw new Exception("angular solver gravity / pins");
+Console.WriteLine("PASS signed dihedral gradients, bounded projection, degenerate guard, equilibrium and pins");

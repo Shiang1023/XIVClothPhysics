@@ -9,7 +9,8 @@ public sealed partial class Plugin {
     ClothSettings garmentSettings=new(){Body=false,Self=false};
     readonly GarmentStability garmentStability=new();
     bool garmentStabilize=true,garmentAnatomicalGpose=true;
-    bool garmentAirEnabled,garmentActorVelocityValid;
+    bool garmentAirEnabled,garmentActorVelocityValid,garmentAngularBend;
+    float garmentAngularAnimation;
     Vector3 garmentActorVelocity;
     readonly GarmentAirSettings garmentAir=new();
     bool garmentSkinOverlay=true,garmentSkinPins,garmentPureSkin,garmentGuideEnabled=true;
@@ -262,7 +263,7 @@ public sealed partial class Plugin {
                 var worldCapsules=(garmentAppliedPose?.Capsules??garmentLocalCapsules).Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation);garmentAccum-=h;
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -319,7 +320,12 @@ public sealed partial class Plugin {
             if(ImGui.CollapsingHeader(T("基本物理參數","Basic physics parameters"))){
             ImGui.SliderFloat(T("重力 (m/s²)","Gravity"),ref garmentSettings.Gravity,0,20);
             ImGui.SliderFloat(T("拉伸硬度","Stretch stiffness"),ref garmentSettings.Stretch,0,1);
-            ImGui.SliderFloat(T("彎曲阻力（近似）","Approximate bend"),ref garmentSettings.Bend,0,1);
+            ImGui.SliderFloat(garmentAngularBend?T("二面角彎曲阻力","Dihedral bending stiffness"):T("彎曲阻力（近似）","Approximate bend"),ref garmentSettings.Bend,0,1);
+            if(ImGui.Checkbox(T("二面角彎曲（實驗）","Dihedral bending (experimental)"),ref garmentAngularBend))RebaseGarmentExperiment();
+            if(garmentAngularBend){
+                ImGui.SliderFloat(T("二面角動畫參考比例","Animated dihedral reference"),ref garmentAngularAnimation,0,1);
+                ImGui.TextWrapped(T("0 保留原始布面夾角；1 混合動畫夾角，仍受分區彎曲參考比例限制。與舊彎曲阻力數值不等效；不改拉伸及碰撞。","0 uses bind angles; 1 follows animated angles subject to regional bend retention. Stiffness is not equivalent to legacy distance bend. Stretch and contacts unchanged."));
+            }
             ImGui.SliderFloat(T("阻尼","Damping"),ref garmentSettings.Damping,0,12);
             ImGui.SliderFloat(T("慣性","Inertia"),ref garmentSettings.Inertia,0,1);
             ImGui.SliderInt(T("解算迭代次數","Iterations"),ref garmentSettings.Iterations,3,15);
@@ -506,6 +512,7 @@ public sealed partial class Plugin {
                 ImGui.TextWrapped($"Airflow | solver frame vertical speed {g.FrameVerticalSpeed:F3} m/s | max relative air {air.MaxRelativeAirSpeed:F3} m/s | active faces {air.ActiveFaces}");
                 ImGui.TextWrapped($"Air acceleration max {air.MaxAcceleration:F2} m/s² | mean Y {air.MeanVerticalAcceleration:F2} m/s² | capped nodes {air.LimitedNodes} | hem mean Y offset {g.HemMeanVerticalOffset*1000:F1} mm");
             }
+            if(garmentAngularBend&&!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted)ImGui.TextWrapped($"Dihedral bend | hinges {g.HingeCount} | invalid final hinges {g.HingeSkipped} | angle error RMS/max {g.HingeRmsError*180/MathF.PI:F1}/{g.HingeMaxError*180/MathF.PI:F1} deg | animation {garmentAngularAnimation:F2}");
             if(!garmentPureSkin&&garmentRun&&!garmentPoseInterrupted)ImGui.TextWrapped($"Hem spread RMS (pelvis plane) | bind {g.HemRestRadius*1000:F1} mm | target {g.HemTargetRadius*1000:F1} mm | solved {g.HemSolvedRadius*1000:F1} mm");
             if(garmentSkinPins&&garmentGuideEnabled&&!garmentPureSkin)ImGui.TextWrapped($"Hem metric mode {(garmentGuide.Regional?(garmentGuide.SeparateHemMetrics?"split":"shared"):"regional off")} | stretch retention {garmentGuide.MetricRetention(1,false):F3} | bend retention {garmentGuide.MetricRetention(1,true):F3} (distance 1)");
             if(garmentSkinPins&&!garmentPureSkin)ImGui.TextWrapped($"Max vs skin target {g.MaxGuideError*1000:F1} mm | max edge vs animated {g.MaxAnimatedEdgeRatio:F3} | animation guide {(garmentGuideEnabled?"on":"off")}");

@@ -1,3 +1,6 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi.h>
@@ -191,7 +194,7 @@ struct ClipView {
         return vb;
     }
 };
-void replayClip(Lab& lab,const Clip& clip,const std::filesystem::path& dir){
+void replayClip(Lab& lab,const Clip& clip,const std::filesystem::path& dir,bool requireMotion=false){
     std::filesystem::create_directories(dir);
     ClipView view(clip);auto initial=view.pack(clip.frames[0].base,clip);
     auto privateVb=lab.buffer(initial,D3D11_BIND_VERTEX_BUFFER);
@@ -214,6 +217,7 @@ void replayClip(Lab& lab,const Clip& clip,const std::filesystem::path& dir){
         require(lab.read(privateVb.Get())==a&&lab.draw(privateVb.Get(),ib.Get(),false,true,ni)==baseline,"clip restore mismatch");
         if(f==0||f==clip.frames.size()-1){ppm(dir/("clip-"+std::to_string(f)+"-baseline.ppm"),baseline);ppm(dir/("clip-"+std::to_string(f)+"-solved.ppm"),solved);}
     }
+    if(requireMotion)require(changedFrames==clip.frames.size()&&changedPixels>0,"fixture motion not rendered");
     std::cout<<"PASS C1 private GPU replay frames="<<clip.frames.size()<<" vertices="<<clip.count<<" indices="<<ni
         <<" changed_frames="<<changedFrames<<" changed_pixels_total="<<changedPixels<<" protected bytes/shared/index/restore exact\n";
 }
@@ -264,6 +268,7 @@ void captureLab(bool half,bool warp,const Clip* clip=nullptr){
     ShowWindow(hwnd,SW_SHOW);
     std::cout<<"Capture lab: "<<(half?"half4":"float3")<<"; two indexed draws per frame; close window or Esc to exit.\n";
     size_t clipIndex=0;ULONGLONG nextClip=GetTickCount64();bool showPhysics=true;
+    ClipView clipView(clip?*clip:Clip{});
     bool running=true;while(running){
         MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
             if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);
@@ -273,7 +278,7 @@ void captureLab(bool half,bool warp,const Clip* clip=nullptr){
         if(clip&&GetTickCount64()>=nextClip){
             // Hold Space for baseline; release for solved. Both use the same frame.
             showPhysics=(GetAsyncKeyState(VK_SPACE)&0x8000)==0;
-            auto packed=ClipView(*clip).pack(showPhysics?clip->frames[clipIndex].solved:clip->frames[clipIndex].base,*clip);
+            auto packed=clipView.pack(showPhysics?clip->frames[clipIndex].solved:clip->frames[clipIndex].base,*clip);
             lab.ctx->UpdateSubresource(vb.Get(),0,nullptr,packed.data(),0,0);
             size_t next=(clipIndex+1)%clip->frames.size();
             float seconds=next?clip->frames[next].time-clip->frames[clipIndex].time:.05f;
@@ -289,7 +294,7 @@ void captureLab(bool half,bool warp,const Clip* clip=nullptr){
 
 int main(int argc,char** argv){
     try{bool warp=false,selfClip=false,playClip=false;std::filesystem::path clipPath;std::string captureMode;std::filesystem::path out="capture";for(int i=1;i<argc;i++){std::string a=argv[i];if(a=="--warp")warp=true;else if(a=="--capture-lab"&&i+1<argc)captureMode=argv[++i];else if(a=="--cloth-self-test")selfClip=true;else if((a=="--replay-cloth"||a=="--play-cloth")&&i+1<argc){playClip=a=="--play-cloth";clipPath=argv[++i];}else if(a=="--out"&&i+1<argc)out=argv[++i];else throw std::runtime_error("Usage: dx11-lab [--warp] [--out directory] [--capture-lab float3|half4] [--replay-cloth file | --play-cloth file | --cloth-self-test]");}
-        if(selfClip||!clipPath.empty()){auto clip=selfClip?fixtureClip():loadClip(clipPath);if(playClip)captureLab(false,warp,&clip);else{Lab lab(warp);replayClip(lab,clip,out);}return 0;}
+        if(selfClip||!clipPath.empty()){auto clip=selfClip?fixtureClip():loadClip(clipPath);if(playClip)captureLab(false,warp,&clip);else{Lab lab(warp);replayClip(lab,clip,out,selfClip);}return 0;}
         if(!captureMode.empty()){require(captureMode=="float3"||captureMode=="half4","invalid capture format");captureLab(captureMode=="half4",warp);return 0;}
         std::filesystem::create_directories(out);Lab lab(warp);run(lab,false,out);run(lab,true,out);std::cout<<"PASS all isolated DX11 tests\n";return 0;
     }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}

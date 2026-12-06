@@ -11,7 +11,8 @@ public sealed partial class Plugin {
     bool garmentStabilize=true,garmentAnatomicalGpose=true;
     bool garmentSkinOverlay=true,garmentSkinPins,garmentPureSkin,garmentGuideEnabled=true;
     readonly GarmentAnimationGuide garmentGuide=new();
-    bool garmentBypassBody,garmentBypassSelf,garmentShowRegions,garmentShowSuppression;
+    bool garmentBypassBody,garmentBypassSelf,garmentShowRegions,garmentShowSuppression,garmentSurfaceContact;
+    float garmentSurfaceLimit=.02f;
     GarmentXpbd.PoseEvidence? garmentPoseEvidence;
     void RebaseGarmentExperiment(){garmentPoseInterrupted=true;garmentAccum=0;}
     Vector3[] garmentSkinRender=[],garmentSkinNodes=[],garmentAppliedSkin=[];
@@ -219,7 +220,7 @@ public sealed partial class Plugin {
                 var worldCapsules=garmentLocalCapsules.Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 if(garmentSkinPins){float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit);garmentAccum-=h;
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])garmentSkinNodes.Clone():[];
             garmentAccum=Math.Clamp(garmentAccum,0,h);garmentMs=Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
@@ -316,6 +317,9 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("身體碰撞間距 (m)","Body gap (m)"),ref garmentSettings.Gap,.001f,.008f,"%.3f");
             ImGui.SliderFloat(T("自碰撞距離 (m)","Self contact distance (m)"),ref garmentSelfGap,.001f,.012f,"%.3f");
             ImGui.SliderFloat(T("接觸摩擦（近似）","Contact friction (approximate)"),ref garmentFriction,0,1);
+            if(ImGui.Checkbox(T("布面膠囊碰撞（實驗）","Triangle capsule contacts (experimental)"),ref garmentSurfaceContact))RebaseGarmentExperiment();
+            ImGui.SliderFloat(T("單次布面頂點修正上限 (m)","Surface correction per vertex/contact (m)"),ref garmentSurfaceLimit,.002f,.05f,"%.3f");
+            if(garmentSurfaceContact)ImGui.TextWrapped(T($"離散布面碰撞：{g.SurfaceFaceCount} / 4000 面；需開啟身體碰撞。超過上限會暫停解算。固定點不移動，尚無連續碰撞。",$"Discrete surface contact: {g.SurfaceFaceCount} / 4000 faces; requires body projections. Over budget pauses solver. Pins unchanged; no CCD."));
             }
             if(ImGui.CollapsingHeader(T("骨骼蒙皮與動畫導引","Skinning and animation guide"))){
             ImGui.TextWrapped(current.SkinStatus);
@@ -375,6 +379,11 @@ public sealed partial class Plugin {
             }
             string residual=garmentPureSkin||garmentBypassBody||!garmentSettings.Body?"N/A (body projections off)":$"{g.MaxBodyPenetration*1000:F2} mm";
             ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | body projections {g.BodyContacts} | self projections {g.SelfContacts} | residual movable penetration {residual}");
+            if(garmentSurfaceContact){
+                if(!garmentPureSkin&&!garmentBypassBody&&garmentSettings.Body&&garmentRun&&!garmentPoseInterrupted&&g.SurfaceResidual is GarmentSurfaceContacts.Evidence surface)
+                    ImGui.TextWrapped($"Surface projections {g.SurfaceProjections} | residual movable face/capsule pairs {surface.MovablePairs} ({surface.MovableDepth*1000:F2} mm) | blocked pairs {surface.BlockedPairs} ({surface.BlockedDepth*1000:F2} mm)");
+                else ImGui.TextWrapped("Surface contacts: no active solver result");
+            }
             ImGui.TextWrapped($"Mesh {current.MeshId} | render vertices {current.Points.Length} | particles {g.P.Length} | pinned {g.PinnedCount} | movable {g.P.Length-g.PinnedCount}");
             ImGui.TextWrapped($"Stretch {g.StretchCount} | Bend {g.BendCount} | protected unanchored islands {g.OrphanComponents}");
             if(garmentPureSkin)ImGui.TextWrapped("Pure LBS: solver displacement/edge ratio and contact residual not applicable");

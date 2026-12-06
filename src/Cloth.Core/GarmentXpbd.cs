@@ -10,6 +10,10 @@ public sealed class GarmentXpbd {
     public readonly int[] VertexToNode;
     readonly List<Cloth.Constraint> stretch=new(),bend=new();
     readonly GarmentContacts contacts;
+    readonly (int,int,int)[] surfaceFaces;
+    public int SurfaceFaceCount=>surfaceFaces.Length;
+    public int SurfaceProjections {get;private set;}
+    public GarmentSurfaceContacts.Evidence? SurfaceResidual {get;private set;}
     readonly (int A,int B,float Length)[] diagnosticEdges;
     public readonly float[] AnchorDistance;
     public float HemRmsOffset {get;private set;}
@@ -138,6 +142,7 @@ public sealed class GarmentXpbd {
             var k=Key(side[0],side[1]);
             if(!opposite.ContainsKey(k)&&bends.Add(k))Add(bend,k.Item1,k.Item2);
         }
+        surfaceFaces=faces.OrderBy(f=>f.Item1).ThenBy(f=>f.Item2).ThenBy(f=>f.Item3).ToArray();
         diagnosticEdges=opposite.Keys.Select(e=>(A:e.Item1,B:e.Item2,Length:Vector3.Distance(Rest[e.Item1],Rest[e.Item2]))).Where(e=>e.Length>1e-6f).ToArray();
         AnchorDistance=BuildAnchorDistance(Rest.Length,W,diagnosticEdges,Enumerable.Range(0,Rest.Length).Select(Find).ToArray());
         HemCount=Enumerable.Range(0,W.Length).Count(i=>W[i]>0&&AnchorDistance[i]>=.75f);
@@ -151,7 +156,7 @@ public sealed class GarmentXpbd {
         MaxAnimatedEdgeRatio=1;MaxGuideError=0;HemRmsOffset=HemMaxOffset=HemRmsSpeed=0;
         Array.Fill(contactWeight,1f);SuppressedNodes=0;MinimumContactWeight=1;
         for(int i=0;i<P.Length;i++){P[i]=Prev[i]=Cloth.World(targets?[i]??Rest[i],o,q);V[i]=Vector3.Zero;}
-        MaxDisplacement=0;MaxStretchRatio=1;BodyContacts=SelfContacts=0;MaxBodyPenetration=0;
+        MaxDisplacement=0;MaxStretchRatio=1;BodyContacts=SelfContacts=0;MaxBodyPenetration=0;SurfaceProjections=0;SurfaceResidual=null;
     }
     void ValidateTargets(Vector3[]? targets){if(targets!=null&&(targets.Length!=Rest.Length||targets.Any(p=>!Finite(p)||p.LengthSquared()>10000)))throw new ArgumentException("Invalid skin targets");}
     void Solve(Cloth.Constraint c,float alpha,float length){
@@ -159,7 +164,7 @@ public sealed class GarmentXpbd {
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f){
         ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();
@@ -169,6 +174,9 @@ public sealed class GarmentXpbd {
         if(!float.IsFinite(friction)||friction<0||friction>1)throw new ArgumentException("Invalid friction");
         if(capsules!=null&&(capsules.Count>12||capsules.Any(c=>!Finite(c.A)||!Finite(c.B)||!float.IsFinite(c.Radius)||c.Radius<.005f||c.Radius>.3f)))throw new ArgumentException("Invalid collision capsule");
         if(s.Self&&P.Length>GarmentContacts.MaxSelfNodes)throw new ArgumentException("Self-contact node limit; disable self collision");
+        bool surfaceActive=surfaceContact&&s.Body&&capsules!=null&&capsules.Count>0;
+        if(surfaceActive&&(surfaceFaces.Length>GarmentSurfaceContacts.MaxFaces||!float.IsFinite(surfaceLimit)||surfaceLimit<.002f||surfaceLimit>.05f))throw new ArgumentException("Unsupported surface contact budget or correction limit");
+        SurfaceProjections=0;SurfaceResidual=null;
         UpdateContactWeights(dt,s,o,q,capsules,targets,guide);
         BodyContacts=SelfContacts=0;MaxBodyPenetration=0;Array.Clear(contactNormals);
         var rootVelocity=(o-frameOrigin)/dt;
@@ -203,11 +211,13 @@ public sealed class GarmentXpbd {
             for(int j=0;j<stretch.Count;j++)Solve(stretch[j],aS,stretchLengths?[j]??stretch[j].L);
             for(int j=0;j<bend.Count;j++)Solve(bend[j],aB,bendLengths?[j]??bend[j].L);
             if(s.Self)SelfContacts+=contacts.SelfProject(P,Rest,W,selfGap);
+            if(surfaceActive)SurfaceProjections+=GarmentSurfaceContacts.Project(P,Prev,W,contactNormals,surfaceFaces,capsules!,s.Gap,surfaceLimit);
             if(s.Body&&capsules!=null)for(int i=0;i<P.Length;i++)if(W[i]>0)foreach(var c in capsules){
                 var next=c.Project(P[i],s.Gap,out bool hit);
                 if(hit){contactNormals[i]+=next-P[i];P[i]=next;BodyContacts++;}
             }
         }
+        if(surfaceActive)SurfaceResidual=GarmentSurfaceContacts.Inspect(P,W,surfaceFaces,capsules!,s.Gap);
         MaxDisplacement=0;MaxStretchRatio=1;HemMaxOffset=0;float hemSquared=0,hemSpeedSquared=0;
         for(int i=0;i<P.Length;i++){
             if(W[i]>0){V[i]=(P[i]-Prev[i])/dt;if(contactNormals[i].LengthSquared()>1e-12f)V[i]=GarmentContacts.Friction(V[i]-rootVelocity,contactNormals[i],friction)+rootVelocity;float speed=V[i].Length();if(speed>3)V[i]*=3/speed;

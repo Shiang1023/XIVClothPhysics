@@ -551,3 +551,26 @@ if(!sampleTiming.Due(.66,10)||sampleTiming.SideCorrected!=2||sampleTiming.Solver
 sampleTiming.Reset();
 if(sampleTiming.Attempts!=0||sampleTiming.SideDetected!=0||sampleTiming.LastValidTime!=-1)throw new Exception("sampling reset");
 Console.WriteLine("PASS bounded sampling cadence, missed-slot skipping, valid/read timing and cumulative side evidence");
+
+var poseTimeline=new GarmentPoseTimeline();
+var poseNodes=new[]{Vector3.Zero};
+var poseCaps=new[]{new BodyCapsule(Vector3.Zero,Vector3.UnitY,.1f)};
+poseTimeline.Add(new(1,Vector3.Zero,Quaternion.Identity,Quaternion.Identity,poseCaps,poseNodes,poseNodes));
+poseNodes[0]=Vector3.UnitX;
+poseTimeline.Add(new(1.1,Vector3.UnitX,Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.PI/2),Quaternion.Identity,
+    new[]{new BodyCapsule(Vector3.Zero,Vector3.UnitX,.1f)},poseNodes,poseNodes));
+var middlePose=poseTimeline.Evaluate(1.05);
+if(Vector3.Distance(middlePose.Origin,Vector3.UnitX*.5f)>1e-5f||
+    Vector3.Distance(middlePose.Nodes[0],Vector3.UnitX*.5f)>1e-5f||
+    Vector3.Distance(middlePose.Render[0],middlePose.Nodes[0])>1e-6f||
+    MathF.Abs(Vector3.Distance(middlePose.Capsules[0].A,middlePose.Capsules[0].B)-1)>1e-5f||
+    Vector3.Distance(Vector3.Transform(Vector3.UnitZ,middlePose.Rotation),new Vector3(.7071068f,0,.7071068f))>1e-5f)
+    throw new Exception("synchronized pose interpolation");
+if(poseTimeline.Evaluate(.9).Nodes[0]!=Vector3.Zero||poseTimeline.Evaluate(2).Time!=1.1||
+    poseTimeline.HeldOldest!=1||poseTimeline.HeldNewest!=1||poseTimeline.Interpolated!=1)throw new Exception("pose timeline holds / ownership");
+poseTimeline.Add(new(2,Vector3.Zero,Quaternion.Identity,Quaternion.Identity,poseCaps,poseNodes,poseNodes));
+if(poseTimeline.Count!=1)throw new Exception("pose timeline discontinuity");
+for(int k=1;k<80;k++)poseTimeline.Add(new(2+k*.01,Vector3.Zero,Quaternion.Identity,Quaternion.Identity,poseCaps,poseNodes,poseNodes));
+if(poseTimeline.Count!=64)throw new Exception("pose timeline budget");
+poseTimeline.Clear();if(poseTimeline.Count!=0||poseTimeline.HeldNewest!=0)throw new Exception("pose timeline clear");
+Console.WriteLine("PASS timestamped pose interpolation, rigid rotations, capsule length, sample holds and bounded history");

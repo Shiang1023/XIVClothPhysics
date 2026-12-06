@@ -96,6 +96,17 @@ def inspect(ctrl, manifest):
         except Exception as exc:
             row["status"]="inspection error";row["error"]=str(exc)
         report["events"].append(row);report["processed"]+=1
+    if manifest.get("c3") and globals().get("C4_AUDIT",False):
+        from c3_summary import summarize
+        from c4_audit import audit_bindings
+        summary=summarize(report,manifest)
+        draws={int(a.eventId):a for a in walk(ctrl.GetRootActions()) if a.flags & rd.ActionFlags.Drawcall}
+        def inspect_binding(event):
+            a=draws[event]
+            ctrl.SetFrameEvent(event,True)
+            pipe=ctrl.GetPipelineState()
+            return [binding(v) for v in pipe.GetVBuffers()],binding(pipe.GetIBuffer()) if a.flags & rd.ActionFlags.Indexed else None
+        report["c4_binding_audit"]=audit_bindings(report,summary,draws,inspect_binding)
     return report
 
 def main():
@@ -117,5 +128,10 @@ def main():
         from validate_lab import validate
         print("Lab validation:",validate(result["report"]))
     print("B6 exact position draws:",sum(any(m.get("position_evidence",{}).get("status")=="exact position bytes" for m in row.get("matches",[])) for row in rows))
+    if "c4_binding_audit" in result["report"]:
+        audit=result["report"]["c4_binding_audit"]
+        print("C4:",audit["status"],"| draws inspected",audit["inspected_draw_events"],"/",audit["total_draw_events"],"| errors",audit["inspection_errors"])
+        for resource in audit["resources"]:
+            print(resource["resource"],"| target roles",resource["target_roles"],"| other bound draws",resource["other_bound_draws"])
     print("No actor ownership or live binding inferred.")
 main()

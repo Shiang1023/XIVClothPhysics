@@ -500,3 +500,34 @@ reliefSettings.Body=false;
 reliefSolver.Step(dt,reliefSettings,Vector3.Zero,Quaternion.Identity,reliefCaps,targets:reliefTargets,pinRelief:true);
 if(reliefSolver.RelievedPins!=0||reliefSolver.P[reliefSolver.VertexToNode[2]]!=reliefPoints[2])throw new Exception("pin relief bypass");
 Console.WriteLine("PASS optional bounded lower-anchor target relief and hard-pin protection");
+
+var sideProbe=new GarmentSideContacts();
+var sideCaps=new[]{new BodyCapsule(new(0,-.2f,0),new(0,.2f,0),.05f)};
+var sidePoints=new[]{new Vector3(.055f,0,0),new Vector3(.055f,.1f,0)};
+var sideWeights=new[]{1f,0f};
+sideProbe.Begin(sidePoints,sideWeights,sideCaps,dt,.003f,.02f);
+sideProbe.End(sidePoints,sideWeights,sideCaps);
+sideProbe.Begin(sidePoints,sideWeights,sideCaps,dt,.003f,.02f);
+sidePoints[0]=new(-.055f,0,0);
+for(int k=0;k<12;k++)sidePoints[0]=sideProbe.Project(0,0,sidePoints[0],sideCaps[0],out _);
+sideProbe.End(sidePoints,sideWeights,sideCaps);
+if(sideProbe.Detected!=1||sideProbe.Corrected!=1||sideProbe.Pending!=1||sideProbe.MaxPairShift>.02001f||
+    GarmentContacts.Penetration(sidePoints[0],sideCaps[0],.003f)>1e-6f||sidePoints[1]!=new Vector3(.055f,.1f,0))
+    throw new Exception("side reversal, bounded correction or pin guard");
+float sideInitialX=sidePoints[0].X;
+for(int k=0;k<12;k++){
+    sideProbe.Begin(sidePoints,sideWeights,sideCaps,dt,.003f,.02f);
+    for(int it=0;it<12;it++)sidePoints[0]=sideProbe.Project(0,0,sidePoints[0],sideCaps[0],out _);
+    sideProbe.End(sidePoints,sideWeights,sideCaps);
+}
+if(sidePoints[0].X<=sideInitialX||GarmentContacts.Penetration(sidePoints[0],sideCaps[0],.003f)>1e-6f)throw new Exception("side recovery progression");
+sideProbe.Clear();
+sidePoints[0]=new(-.055f,0,0);
+sideProbe.Begin(sidePoints,sideWeights,sideCaps,dt,.003f,.02f);
+var sideNoHistory=sideProbe.Project(0,0,sidePoints[0],sideCaps[0],out bool sideNoHit);
+if(sideNoHit||sideNoHistory!=sidePoints[0])throw new Exception("side reset");
+sideProbe.End(sidePoints,sideWeights,sideCaps);
+var sideMovedCaps=new[]{new BodyCapsule(new(1,-.2f,0),new(1,.2f,0),.05f)};
+sideProbe.Begin(sidePoints,sideWeights,sideMovedCaps,dt,.003f,.02f);
+if(sideProbe.HistoryResets!=1)throw new Exception("side discontinuity reset");
+Console.WriteLine("PASS bounded near-surface side history, clear-point protection and discontinuity reset");

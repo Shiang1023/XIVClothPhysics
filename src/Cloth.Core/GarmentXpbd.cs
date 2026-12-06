@@ -10,6 +10,8 @@ public sealed class GarmentXpbd {
     public readonly int[] VertexToNode;
     readonly List<Cloth.Constraint> stretch=new(),bend=new();
     readonly GarmentContacts contacts;
+    readonly GarmentSideContacts sideContacts=new();
+    public GarmentSideContacts SideContacts=>sideContacts;
     readonly (int,int,int)[] surfaceFaces;
     readonly bool[] reliefEligible;
     public int ReliefEligibleCount=>reliefEligible.Count(x=>x);
@@ -187,7 +189,7 @@ public sealed class GarmentXpbd {
         Reset(Vector3.Zero,Quaternion.Identity);
     }
     public void Reset(Vector3 o,Quaternion q,Vector3[]? targets=null){
-        ValidateTargets(targets);
+        ValidateTargets(targets);sideContacts.Clear();
         frameOrigin=o;frameRotation=q;previousTargets=targets==null?null:(Vector3[])targets.Clone();
         MaxAnimatedEdgeRatio=1;MaxGuideError=0;HemRmsOffset=HemMaxOffset=HemRmsSpeed=0;
         Array.Fill(contactWeight,1f);SuppressedNodes=0;MinimumContactWeight=1;
@@ -201,7 +203,7 @@ public sealed class GarmentXpbd {
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f){
         ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();
@@ -215,6 +217,8 @@ public sealed class GarmentXpbd {
         if(surfaceActive&&(surfaceFaces.Length>GarmentSurfaceContacts.MaxFaces||!float.IsFinite(surfaceLimit)||surfaceLimit<.002f||surfaceLimit>.05f))throw new ArgumentException("Unsupported surface contact budget or correction limit");
         bool reliefActive=pinRelief&&targets!=null&&s.Body&&capsules!=null&&capsules.Count>0;
         if(reliefActive&&(!float.IsFinite(pinReliefLimit)||pinReliefLimit<.002f||pinReliefLimit>.04f))throw new ArgumentException("Invalid pin relief limit");
+        bool sideActive=sideRecovery&&s.Body&&capsules!=null&&capsules.Count>0;
+        if(sideActive)sideContacts.Begin(P,W,capsules!,dt,s.Gap,sideLimit);else sideContacts.Clear();
         RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
         SurfaceProjections=0;SurfaceResidual=null;
         UpdateContactWeights(dt,s,o,q,capsules,targets,guide);
@@ -258,11 +262,13 @@ public sealed class GarmentXpbd {
             for(int j=0;j<bend.Count;j++)Solve(bend[j],aB,bendLengths?[j]??bend[j].L);
             if(s.Self)SelfContacts+=contacts.SelfProject(P,Rest,W,selfGap);
             if(surfaceActive)SurfaceProjections+=GarmentSurfaceContacts.Project(P,Prev,W,contactNormals,surfaceFaces,capsules!,s.Gap,surfaceLimit);
-            if(s.Body&&capsules!=null)for(int i=0;i<P.Length;i++)if(W[i]>0)foreach(var c in capsules){
-                var next=c.Project(P[i],s.Gap,out bool hit);
+            if(s.Body&&capsules!=null)for(int i=0;i<P.Length;i++)if(W[i]>0)for(int j=0;j<capsules.Count;j++){
+                var c=capsules[j];bool hit;
+                var next=sideActive?sideContacts.Project(i,j,P[i],c,out hit):c.Project(P[i],s.Gap,out hit);
                 if(hit){contactNormals[i]+=next-P[i];P[i]=next;BodyContacts++;}
             }
         }
+        if(sideActive)sideContacts.End(P,W,capsules!);
         if(surfaceActive)SurfaceResidual=GarmentSurfaceContacts.Inspect(P,W,surfaceFaces,capsules!,s.Gap);
         MaxDisplacement=0;MaxStretchRatio=1;HemMaxOffset=0;float hemSquared=0,hemSpeedSquared=0;
         for(int i=0;i<P.Length;i++){

@@ -13,7 +13,8 @@ public sealed partial class Plugin {
     readonly GarmentAnimationGuide garmentGuide=new();
     bool garmentBypassBody,garmentBypassSelf,garmentShowRegions,garmentShowSuppression,garmentSurfaceContact;
     float garmentSurfaceLimit=.02f;
-    bool garmentPinRelief;
+    bool garmentPinRelief,garmentSideRecovery;
+    float garmentSideLimit=.02f;
     float garmentPinReliefLimit=.015f;
     GarmentXpbd.PoseEvidence? garmentPoseEvidence;
     void RebaseGarmentExperiment(){garmentPoseInterrupted=true;garmentAccum=0;}
@@ -222,7 +223,7 @@ public sealed partial class Plugin {
                 var worldCapsules=garmentLocalCapsules.Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 if(garmentSkinPins){float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit);garmentAccum-=h;
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])garmentSkinNodes.Clone():[];
             garmentAccum=Math.Clamp(garmentAccum,0,h);garmentMs=Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
@@ -358,6 +359,9 @@ public sealed partial class Plugin {
             if(ImGui.Checkbox(T("固定區下緣有限避碰（實驗）","Limited lower-anchor relief (experimental)"),ref garmentPinRelief))RebaseGarmentExperiment();
             ImGui.SliderFloat(T("固定區修正上限 (m)","Anchor target relief limit (m)"),ref garmentPinReliefLimit,.002f,.04f,"%.3f");
             ImGui.TextWrapped(T("只修正固定區下半部的已選布料；最上方、遮罩邊界、未使用及孤立粒子保持原位。需蒙皮動態固定點與身體碰撞。","Only selected cloth in lower half of anchor band is eligible. Top, mask boundary, unused and orphan nodes stay fixed. Requires skin pins and body contacts."));
+            if(ImGui.Checkbox(T("近表面錯側修復（實驗）","Near-surface side recovery (experimental)"),ref garmentSideRecovery))RebaseGarmentExperiment();
+            ImGui.SliderFloat(T("單步錯側修正上限 (m)","Side correction per pair/substep (m)"),ref garmentSideLimit,.002f,.05f,"%.3f");
+            ImGui.TextWrapped(T("使用上一個安全近表面位置，嘗試沿膠囊外側轉回；只修正可動粒子。大幅姿勢跳變清除歷史，不是 CCD 或完整翻面修復。","Use the previous clear near-surface side and try turning around the proxy. Movable particles only. Pose discontinuities clear history; not CCD or full inversion repair."));
             ImGui.SliderFloat(T("穿模抑制深度 (m)","Full suppression depth (m)"),ref garmentGuide.ContactFadeDepth,.002f,.06f);
             ImGui.SliderFloat(T("動畫權重恢復時間常數 (s)","Animation weight recovery time constant (s)"),ref garmentGuide.ContactRecovery,.05f,2);
             ImGui.TextWrapped(T("僅當蒙皮動態固定點、動畫導引及身體碰撞解算啟用時生效。固定點不變；不修改動畫邊長。","Requires dynamic pins, animation guide and body projections. Pins and animation edge lengths unchanged."));
@@ -392,6 +396,7 @@ public sealed partial class Plugin {
             if(!garmentPureSkin&&!garmentBypassBody&&garmentSettings.Body&&garmentRun&&!garmentPoseInterrupted){
                 ImGui.TextWrapped($"Anchor relief {(garmentPinRelief&&garmentSkinPins?"ON":"OFF")} | eligible {g.ReliefEligibleCount} | shifted {g.RelievedPins} | max shift {g.MaxPinRelief*1000:F2} mm");
                 ImGui.TextWrapped($"Residual pinned overlap {g.ResidualPinnedOverlap} | max {g.MaxPinnedPenetration*1000:F2} mm");
+                if(garmentSideRecovery)ImGui.TextWrapped($"Side recovery | new {g.SideContacts.Detected} | corrected pairs {g.SideContacts.Corrected} | pending {g.SideContacts.Pending} | max pair shift {g.SideContacts.MaxPairShift*1000:F2} mm | capsule history resets {g.SideContacts.HistoryResets}");
             }
             ImGui.TextWrapped($"Mesh {current.MeshId} | render vertices {current.Points.Length} | particles {g.P.Length} | pinned {g.PinnedCount} | movable {g.P.Length-g.PinnedCount}");
             ImGui.TextWrapped($"Stretch {g.StretchCount} | Bend {g.BendCount} | protected unanchored islands {g.OrphanComponents}");

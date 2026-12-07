@@ -11,10 +11,11 @@ public sealed partial class Plugin {
     float bodyBand=.03f,bodyLimit=.02f,bodyCoreScale=.8f;
     Vector3[] bodyLocal=[],bodyWorld=[];
     bool[] bodyValid=[];
-    int bodyMissingBones;
+    int bodyMissingBones,bodySkinFailures;
     string bodySourceStatus="No body skin source",bodySkinStatus="Body skin not sampled",bodyFitStatus="";
     bool BodyMeshWanted=>bodyMeshCollision&&bodySurface!=null&&bodyActiveSource!=null;
-    float BodyCoreScale=>BodyMeshWanted?bodyCoreScale:1f;
+    // Shrink capsules only while a sampled skin is actually available.
+    float BodyCoreScale=>BodyMeshWanted&&bodyLocal.Length==bodyActiveSource!.Points.Length?Math.Clamp(bodyCoreScale,.5f,1f):1f;
 
     BodySurfaceSource? CollectBodySkin(int lod,out string status){
         if(lod<0||lod>=liftLods.Length){status="No model loaded";return null;}
@@ -53,9 +54,14 @@ public sealed partial class Plugin {
             var skinned=GarmentSkinning.SkinTolerant(source.Points,source.Weights,source.Palette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,valid,out bodyMissingBones);
             int ok=valid.Count(x=>x);
             if(ok<valid.Length/2)throw new ArgumentException($"only {ok}/{valid.Length} skin vertices have sampled bones");
-            bodyLocal=skinned.Select(unpose).ToArray();bodyValid=valid;
-            bodySkinStatus=$"Body skin: {ok}/{valid.Length} vertices | rig-missing bones {bodyMissingBones}";
-        }catch(Exception ex){bodyLocal=[];bodyValid=[];bodySkinStatus="Body skin unavailable: "+ex.Message;}
+            bodyLocal=skinned.Select(unpose).ToArray();bodyValid=valid;bodySkinFailures=0;
+            bodySkinStatus=$"Body skin: {ok}/{valid.Length} vertices | rig-missing/out-of-range bones {bodyMissingBones}";
+        }catch(Exception ex){
+            // Hold the last skin through isolated snapshot failures so the pose
+            // timeline is not wiped; after ~15 misses drop it and rebase.
+            bodySkinFailures++;bodySkinStatus=$"Body skin unavailable ({bodySkinFailures}): "+ex.Message;
+            if(bodySkinFailures>15&&bodyLocal.Length>0){bodyLocal=[];bodyValid=[];garmentPoseInterrupted=true;}
+        }
     }
     // Called per solver substep with the applied (delayed, interpolated) pose.
     BodySurface? StepBodySurface(){
@@ -78,7 +84,8 @@ public sealed partial class Plugin {
             var set=names.Select(n=>Array.IndexOf(source.Palette,n)).Where(i=>i>=0).ToHashSet();
             return Enumerable.Range(0,dominant.Length).Where(i=>bodyValid.Length==dominant.Length&&bodyValid[i]&&set.Contains(dominant[i]));
         }
-        float Fit(int capsule,params string[] names)=>BodySurface.FitRadius(bodyLocal,Ids(names),garmentLocalCapsules[capsule]);
+        var shift=new Vector3(0,garmentColliderOffset,0);
+        float Fit(int capsule,params string[] names){var c=garmentLocalCapsules[capsule];return BodySurface.FitRadius(bodyLocal,Ids(names),c with{A=c.A-shift,B=c.B-shift});}
         float Pair(float a,float b)=>float.IsFinite(a)&&float.IsFinite(b)?(a+b)*.5f:float.IsFinite(a)?a:b;
         float pelvis=Fit(0,"j_kosi");
         float thigh=Pair(Fit(1,"j_asi_a_l"),Fit(2,"j_asi_a_r"));
@@ -115,6 +122,7 @@ public sealed partial class Plugin {
         ImGui.SliderFloat(T("表面接觸厚度帶 (m)","Skin contact band (m)"),ref bodyBand,.01f,.06f,"%.3f");
         ImGui.SliderFloat(T("單次表面修正上限 (m)","Skin correction per iteration (m)"),ref bodyLimit,.005f,.04f,"%.3f");
         ImGui.SliderFloat(T("膠囊內核比例","Capsule core scale"),ref bodyCoreScale,.5f,1f,"%.2f");
+        bodyBand=Math.Clamp(bodyBand,.01f,.06f);bodyLimit=Math.Clamp(bodyLimit,.005f,.04f);bodyCoreScale=Math.Clamp(bodyCoreScale,.5f,1f);
         ImGui.Checkbox(T("反轉皮膚法線（裙子被吸進腿裡時試試）","Invert skin normals (try if cloth is pulled into the leg)"),ref bodyInvertNormals);
         if(ImGui.Button(T("依實際體表擬合膠囊半徑","Fit capsule radii to actual skin")))FitCapsulesToBody();
         if(bodyFitStatus.Length>0)ImGui.TextWrapped(bodyFitStatus);

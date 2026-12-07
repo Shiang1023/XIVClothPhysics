@@ -3,7 +3,7 @@ namespace XIVClothPhysics;
 public sealed partial class Plugin {
     static void ReadLiftSkin(MdlFile file,LiftMesh mesh){
         try{
-            if(mesh.Points.Length>GarmentXpbd.MaxNodes||mesh.Role is not (MeshRole.EquipmentCandidate or MeshRole.Body))return;
+            if(mesh.Role is not (MeshRole.EquipmentCandidate or MeshRole.Body)||mesh.Points.Length>(mesh.Role==MeshRole.Body?BodySurface.MaxVertices:GarmentXpbd.MaxNodes))return;
             var m=file.Meshes[mesh.MeshId];var h=file.FileHeader;
             var d=file.VertexDeclarations[mesh.MeshId].VertexElements;
             var w=d.Where(e=>e.Usage==1&&e.UsageIndex==0).ToArray();var i=d.Where(e=>e.Usage==2&&e.UsageIndex==0).ToArray();

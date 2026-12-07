@@ -8,7 +8,7 @@ public static class GarmentSkinning {
     public readonly record struct Influence(int Bone,float Weight);
     static bool Finite(Vector3 v)=>float.IsFinite(v.LengthSquared());
     public static Influence[][] Decode(ReadOnlySpan<byte> vb,int count,long wo,int ws,long io,int ins,int paletteCount){
-        if(count<1||count>GarmentXpbd.MaxNodes||paletteCount<1||paletteCount>256||wo<0||io<0||ws<4||ins<4||
+        if(count<1||count>BodySurface.MaxVertices||paletteCount<1||paletteCount>256||wo<0||io<0||ws<4||ins<4||
            wo>vb.Length||io>vb.Length||wo+(long)(count-1)*ws+4>vb.Length||io+(long)(count-1)*ins+4>vb.Length)
             throw new ArgumentException("Invalid skin weight range");
         var result=new Influence[count][];
@@ -111,7 +111,8 @@ public static class GarmentSkinning {
         for(int k=0;k<palette.Length;k++){
             if(!names.TryGetValue(palette[k],out int i)){missingBones++;continue;}
             if(!Matrix4x4.Invert(bind[i],out var inverse))continue;
-            matrices[k]=inverse*Matrix(current[i],false);found[k]=true;
+            // An out-of-range bone (e.g. extreme scaling) is dropped like a missing one.
+            try{matrices[k]=inverse*Matrix(current[i],false);found[k]=true;}catch(ArgumentException){missingBones++;}
         }
         var output=new Vector3[points.Length];
         for(int i=0;i<points.Length;i++){

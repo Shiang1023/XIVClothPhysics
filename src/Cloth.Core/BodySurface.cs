@@ -102,16 +102,21 @@ public sealed class BodySurface {
         }
         if(kept.Count<3)throw new ArgumentException("Body surface has no faces");
         Indices=kept.ToArray();VertexCount=rest.Length;
+        // Open edges are judged on position-welded vertices: UV/normal seams and
+        // joins between merged skin meshes split indices but are not openings.
+        var weld=new int[rest.Length];var byPosition=new Dictionary<Vector3,int>();
+        for(int i=0;i<rest.Length;i++){if(!byPosition.TryGetValue(rest[i],out int w)){w=i;byPosition.Add(rest[i],i);}weld[i]=w;}
         var edges=new Dictionary<long,int>();
         for(int i=0;i<Indices.Length;i+=3)for(int e=0;e<3;e++){
-            long k=Key(Indices[i+e],Indices[i+(e+1)%3]);edges[k]=edges.GetValueOrDefault(k)+1;
+            int a=weld[Indices[i+e]],b=weld[Indices[i+(e+1)%3]];if(a==b)continue;
+            long k=Key(a,b);edges[k]=edges.GetValueOrDefault(k)+1;
         }
         boundaryFace=new byte[FaceCount];boundaryVertex=new bool[VertexCount];int boundary=0;
         foreach(var pair in edges)if(pair.Value==1)boundary++;
         BoundaryEdges=boundary;
         for(int f=0;f<FaceCount;f++)for(int e=0;e<3;e++){
             int a=Indices[3*f+e],b=Indices[3*f+(e+1)%3];
-            if(edges[Key(a,b)]==1){boundaryFace[f]|=(byte)(1<<e);boundaryVertex[a]=boundaryVertex[b]=true;}
+            if(weld[a]!=weld[b]&&edges[Key(weld[a],weld[b])]==1){boundaryFace[f]|=(byte)(1<<e);boundaryVertex[a]=boundaryVertex[b]=true;}
         }
         vertexNormal=new Vector3[VertexCount];faceActive=new bool[FaceCount];stamp=new int[FaceCount];vertexActive=new bool[VertexCount];
         vertexFaceStart=new int[VertexCount+1];
@@ -123,7 +128,7 @@ public sealed class BodySurface {
             int v=Indices[3*f+e];vertexFaces[fillFaces[v]++]=f;
             maxEdge=Math.Max(maxEdge,Vector3.Distance(rest[v],rest[Indices[3*f+(e+1)%3]]));
         }
-        halfMaxEdge=Math.Min(.05f,maxEdge*.5f);
+        halfMaxEdge=Math.Min(.08f,maxEdge*.6f);// >= circumradius bound for the point farthest from all vertices
         position=(Vector3[])rest.Clone();
         // Orientation vote: within each dominant-bone group, outward normals
         // point away from the group centroid (a limb segment is roughly a tube).
@@ -300,14 +305,20 @@ public sealed class BodySurface {
         }
     }
     // Nearest stored candidate face: distance only for all, normal for the winner.
+    // Nearest candidate whose contact is allowed; an open-edge rejection falls
+    // through to the next-nearest face instead of skipping the particle.
     bool Nearest(Vector3 p,int i,out Vector3 normal,out float distance,out float signed){
-        int bestFace=-1;float best=float.PositiveInfinity;
-        for(int k=0;k<candidateCount[i];k++){
+        int n=candidateCount[i];
+        Span<float> d=stackalloc float[Candidates];Span<int> order=stackalloc int[Candidates];
+        for(int k=0;k<n;k++){
             int f=candidate[i*Candidates+k],a=Indices[3*f],b=Indices[3*f+1],c=Indices[3*f+2];
-            float d=Vector3.DistanceSquared(p,ClosestPoint(p,position[a],position[b],position[c],out _,out _));
-            if(d<best){best=d;bestFace=f;}
+            float dk=Vector3.DistanceSquared(p,ClosestPoint(p,position[a],position[b],position[c],out _,out _));
+            int slot=k;while(slot>0&&d[slot-1]>dk){d[slot]=d[slot-1];order[slot]=order[slot-1];slot--;}
+            d[slot]=dk;order[slot]=f;
         }
-        return Evaluate(p,bestFace,out _,out normal,out distance,out signed);
+        normal=default;distance=float.PositiveInfinity;signed=0;
+        for(int k=0;k<n;k++)if(Evaluate(p,order[k],out _,out normal,out distance,out signed))return true;
+        return false;
     }
     // Per iteration. gap: required clearance; band: deepest penetration resolved.
     public int Project(Vector3[] p,float[] w,Vector3[]? contactNormals,float gap,float band,float limit){
@@ -318,7 +329,7 @@ public sealed class BodySurface {
             float need=Math.Min(gap,targetSigned.Length==p.Length?targetSigned[i]:gap);
             if(!allowed||best>band||bestSigned>=need||bestSigned<-band)continue;
             var correction=bestNormal*(need-bestSigned);
-            float len=correction.Length();if(len>limit)correction*=limit/len;
+            float len=correction.Length();if(len>limit){correction*=limit/len;len=limit;}
             p[i]+=correction;if(contactNormals!=null)contactNormals[i]+=correction;
             MaxCorrection=Math.Max(MaxCorrection,len);hits++;
         }

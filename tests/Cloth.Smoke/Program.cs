@@ -953,3 +953,16 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(ps.Any(p=>new Vector2(p.X,p.Z).Length()<.08f+.0025f-1e-4f&&new Vector2(p.X,p.Z).Length()>.08f-.03f))throw new Exception("dense skin left particles inside");
     Console.WriteLine($"PASS dense skin contact: {skin.FaceCount} faces, {ps.Length} particles, {ms:F2} ms per solver step (update {tu:F2} + detect {td:F2} + 12 iterations {tp:F2})");
 }
+{
+    // UV seam: duplicated vertices at the same positions must not count as an open edge.
+    const int around=24,along=8;var pts=new List<Vector3>();var idx=new List<int>();
+    for(int j=0;j<along;j++)for(int i=0;i<=around;i++){float a=2*MathF.PI*i/around;pts.Add(new(.08f*MathF.Cos(a),-.4f+.4f*j/(along-1),.08f*MathF.Sin(a)));}
+    int W=around+1;
+    for(int j=0;j+1<along;j++)for(int i=0;i<around;i++){int a=j*W+i,b=a+1,c=a+W,d=b+W;idx.AddRange([a,b,c,b,d,c]);}
+    var seamed=new BodySurface(pts.ToArray(),idx.ToArray());
+    if(seamed.BoundaryEdges!=2*around)throw new Exception($"seam counted as open edge: {seamed.BoundaryEdges}");
+    var seamParticle=new[]{new Vector3(.07f,-.2f,0)};// right on the seam (angle 0)
+    seamed.Detect(seamParticle,[1f],.03f);seamed.Project(seamParticle,[1f],null,.003f,.03f,.02f);
+    if(new Vector2(seamParticle[0].X,seamParticle[0].Z).Length()<.082f)throw new Exception("particle on UV seam not resolved");
+    Console.WriteLine("PASS body skin UV seam is not an opening");
+}

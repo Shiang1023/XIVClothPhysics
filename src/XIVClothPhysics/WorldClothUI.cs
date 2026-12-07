@@ -44,6 +44,7 @@ public sealed partial class Plugin {
             drawList.AddTriangle(worldClothScreen[a],worldClothScreen[b],worldClothScreen[c],0xC070ED58u,1);
             drawn++;
         }
+        DrawBodySurfaceWorld(toWorld,pose);
         ImGui.TextWrapped(T($"綠線為物理解算，每幀顯示 {drawn} 個三角面；線框可穿過前景顯示。",$"Solved cloth: {drawn} projected triangles. Wireframe draws through foreground geometry."));
     }
 }

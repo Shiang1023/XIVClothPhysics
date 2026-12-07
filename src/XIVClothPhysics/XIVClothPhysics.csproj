@@ -49,6 +49,7 @@
     <Compile Include="../Cloth.Core/GarmentXpbd.cs" Link="GarmentXpbd.cs" />
     <Compile Include="../Cloth.Core/Cloth.cs" Link="Cloth.cs" />
     <Compile Include="../Cloth.Core/BodyPose.cs" Link="BodyPose.cs" />
+    <Compile Include="../Cloth.Core/BodySurface.cs" Link="BodySurface.cs" />
     <None Update="XIVClothPhysics.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

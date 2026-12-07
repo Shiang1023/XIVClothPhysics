@@ -872,6 +872,14 @@ foreach(bool reverse in new[]{false,true}){
     if(particles[1]!=original[1])throw new Exception("deep particle must be left to the capsule core");
     if(particles[2]!=original[2])throw new Exception("outside particle moved");
     if(particles[3]!=original[3])throw new Exception("open skin edge pushed a particle");
+    // Authored clipping: the animated target itself sits 6 mm inside, so the
+    // particle may stay there but not sink further.
+    var authored=new[]{new Vector3(.074f,-.2f,0),new Vector3(.068f,-.2f,0)};
+    var authoredTargets=new[]{new Vector3(.074f,-.2f,0),new Vector3(.074f,-.2f,0)};
+    surface.Detect(authored,[1f,1f],.03f,authoredTargets);
+    for(int it=0;it<4;it++)surface.Project(authored,[1f,1f],null,.003f,.03f,.02f);
+    if(surface.AuthoredOverlap!=2||MathF.Abs(new Vector2(authored[0].X,authored[0].Z).Length()-.074f)>1e-4f||
+       MathF.Abs(new Vector2(authored[1].X,authored[1].Z).Length()-.074f)>.0005f)throw new Exception("authored skin overlap tolerance");
     var fit=BodySurface.FitRadius(tube.Points,Enumerable.Range(0,tube.Points.Length),new BodyCapsule(new(0,-.4f,0),Vector3.Zero,.05f));
     if(MathF.Abs(fit-r)>.002f)throw new Exception("fit radius");
 }

@@ -146,6 +146,7 @@ public sealed class GarmentXpbd {
     public int BodySurfaceContacts {get;private set;}
     public int BodySurfaceResidual {get;private set;}
     public float BodySurfaceDepth {get;private set;}
+    Vector3[] bodyTargets=[];
     public int SelfContacts {get;private set;}
     public float MaxBodyPenetration {get;private set;}
     Vector3 frameOrigin;
@@ -343,7 +344,15 @@ public sealed class GarmentXpbd {
             if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(targets?[i]??Rest[i],o,q),q,dt)*Influence(i);
         }
         if(ccdActive){ccd.Detect(P,W,capsules!,s.Gap);ccd.Project(P,contactNormals);}
-        if(meshActive)bodySurface!.Detect(P,W,bodyBand);
+        if(meshActive){
+            Vector3[]? targetWorld=null;
+            if(targets!=null){
+                if(bodyTargets.Length!=P.Length)bodyTargets=new Vector3[P.Length];
+                for(int i=0;i<P.Length;i++)bodyTargets[i]=Cloth.World(targets[i],o,q);
+                targetWorld=bodyTargets;
+            }
+            bodySurface!.Detect(P,W,bodyBand,targetWorld);
+        }
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
         bool useHinges=angularBend&&hinges.Count>0;

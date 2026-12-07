@@ -78,6 +78,8 @@ public sealed class BodySurface {
     Vector3 gridMin;float cellSize=.04f;int nx,ny,nz;
     float searchRadius=.04f;
     int[] candidate=[];byte[] candidateCount=[];
+    float[] targetSigned=[];
+    public int AuthoredOverlap {get;private set;}
     public int ActiveFaces {get;private set;}
     public int Contacts {get;private set;}
     public int CandidateParticles {get;private set;}
@@ -247,9 +249,14 @@ public sealed class BodySurface {
         }
     }
     // Once per solver step: up to four nearest faces within band+margin.
-    public void Detect(Vector3[] p,float[] w,float band){
-        if(candidate.Length!=p.Length*Candidates){candidate=new int[p.Length*Candidates];candidateCount=new byte[p.Length];}
-        Array.Clear(candidateCount);CandidateParticles=0;Contacts=0;MaxCorrection=0;
+    // targets (optional, same space): the animated skin target of each
+    // particle. Where the garment as authored already sits inside the skin
+    // (tight waistbands, modelled clipping) that depth is tolerated, so the
+    // collider only removes penetration added by the simulation.
+    public void Detect(Vector3[] p,float[] w,float band,Vector3[]? targets=null){
+        if(targets!=null&&targets.Length!=p.Length)throw new ArgumentException("Body target count mismatch");
+        if(candidate.Length!=p.Length*Candidates){candidate=new int[p.Length*Candidates];candidateCount=new byte[p.Length];targetSigned=new float[p.Length];}
+        Array.Clear(candidateCount);Array.Fill(targetSigned,float.PositiveInfinity);CandidateParticles=0;Contacts=0;MaxCorrection=0;AuthoredOverlap=0;
         float radius=Math.Min(searchRadius,band+.015f);
         Span<float> dist=stackalloc float[Candidates];
         for(int i=0;i<p.Length;i++){
@@ -265,6 +272,14 @@ public sealed class BodySurface {
                 dist[slot]=d;candidate[i*Candidates+slot]=f;
             }
             candidateCount[i]=(byte)n;if(n>0)CandidateParticles++;
+            if(targets!=null&&n>0){
+                float best=float.PositiveInfinity;
+                for(int k=0;k<n;k++){
+                    bool ok=Evaluate(targets[i],candidate[i*Candidates+k],out _,out _,out float d,out float s);
+                    if(d<best){best=d;targetSigned[i]=ok&&d<=band+.015f?s:float.PositiveInfinity;}
+                }
+                if(targetSigned[i]<0)AuthoredOverlap++;
+            }
         }
     }
     // Per iteration. gap: required clearance; band: deepest penetration resolved.
@@ -277,8 +292,9 @@ public sealed class BodySurface {
                 bool ok=Evaluate(p[i],candidate[i*Candidates+k],out _,out var normal,out float d,out float s);
                 if(d<best){best=d;bestSigned=s;bestNormal=normal;allowed=ok;}
             }
-            if(!allowed||best>band||bestSigned>=gap||bestSigned<-band)continue;
-            var correction=bestNormal*(gap-bestSigned);
+            float need=Math.Min(gap,targetSigned.Length==p.Length?targetSigned[i]:gap);
+            if(!allowed||best>band||bestSigned>=need||bestSigned<-band)continue;
+            var correction=bestNormal*(need-bestSigned);
             float len=correction.Length();if(len>limit)correction*=limit/len;
             p[i]+=correction;if(contactNormals!=null)contactNormals[i]+=correction;
             MaxCorrection=Math.Max(MaxCorrection,len);hits++;
@@ -295,7 +311,8 @@ public sealed class BodySurface {
                 bool ok=Evaluate(p[i],candidate[i*Candidates+k],out _,out _,out float d,out float s);
                 if(d<best){best=d;bestSigned=s;allowed=ok;}
             }
-            if(allowed&&best<=band&&bestSigned<0){count++;depth=Math.Max(depth,-bestSigned);}
+            float authored=Math.Min(0,targetSigned.Length==p.Length?targetSigned[i]:0);
+            if(allowed&&best<=band&&bestSigned<authored-1e-4f){count++;depth=Math.Max(depth,authored-bestSigned);}
         }
         return (count,depth);
     }

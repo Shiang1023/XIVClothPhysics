@@ -293,25 +293,28 @@ public sealed class BodySurface {
             }
             candidateCount[i]=(byte)n;if(n>0)CandidateParticles++;
             if(targets!=null&&n>0){
-                float best=float.PositiveInfinity;
-                for(int k=0;k<n;k++){
-                    bool ok=Evaluate(targets[i],candidate[i*Candidates+k],out _,out _,out float d,out float s);
-                    if(d<best){best=d;targetSigned[i]=ok&&d<=band+.015f?s:float.PositiveInfinity;}
-                }
+                bool ok=Nearest(targets[i],i,out _,out float d,out float s);
+                targetSigned[i]=ok&&d<=band+.015f?s:float.PositiveInfinity;
                 if(targetSigned[i]<0)AuthoredOverlap++;
             }
         }
+    }
+    // Nearest stored candidate face: distance only for all, normal for the winner.
+    bool Nearest(Vector3 p,int i,out Vector3 normal,out float distance,out float signed){
+        int bestFace=-1;float best=float.PositiveInfinity;
+        for(int k=0;k<candidateCount[i];k++){
+            int f=candidate[i*Candidates+k],a=Indices[3*f],b=Indices[3*f+1],c=Indices[3*f+2];
+            float d=Vector3.DistanceSquared(p,ClosestPoint(p,position[a],position[b],position[c],out _,out _));
+            if(d<best){best=d;bestFace=f;}
+        }
+        return Evaluate(p,bestFace,out _,out normal,out distance,out signed);
     }
     // Per iteration. gap: required clearance; band: deepest penetration resolved.
     public int Project(Vector3[] p,float[] w,Vector3[]? contactNormals,float gap,float band,float limit){
         int hits=0;
         for(int i=0;i<p.Length;i++){
             int n=candidateCount.Length==p.Length?candidateCount[i]:0;if(n==0||w[i]==0)continue;
-            float best=float.PositiveInfinity,bestSigned=0;Vector3 bestNormal=default;bool allowed=false;
-            for(int k=0;k<n;k++){
-                bool ok=Evaluate(p[i],candidate[i*Candidates+k],out _,out var normal,out float d,out float s);
-                if(d<best){best=d;bestSigned=s;bestNormal=normal;allowed=ok;}
-            }
+            bool allowed=Nearest(p[i],i,out var bestNormal,out float best,out float bestSigned);
             float need=Math.Min(gap,targetSigned.Length==p.Length?targetSigned[i]:gap);
             if(!allowed||best>band||bestSigned>=need||bestSigned<-band)continue;
             var correction=bestNormal*(need-bestSigned);
@@ -326,11 +329,7 @@ public sealed class BodySurface {
         int count=0;float depth=0;
         for(int i=0;i<p.Length;i++){
             if(w[i]==0||candidateCount.Length!=p.Length||candidateCount[i]==0)continue;
-            float best=float.PositiveInfinity,bestSigned=0;bool allowed=false;
-            for(int k=0;k<candidateCount[i];k++){
-                bool ok=Evaluate(p[i],candidate[i*Candidates+k],out _,out _,out float d,out float s);
-                if(d<best){best=d;bestSigned=s;allowed=ok;}
-            }
+            bool allowed=Nearest(p[i],i,out _,out float best,out float bestSigned);
             float authored=Math.Min(0,targetSigned.Length==p.Length?targetSigned[i]:0);
             if(allowed&&best<=band&&bestSigned<authored-1e-4f){count++;depth=Math.Max(depth,authored-bestSigned);}
         }

@@ -899,7 +899,7 @@ foreach(bool reverse in new[]{false,true}){
 {
     var reference=new[]{new GarmentSkinning.BonePose("j_kosi",-1,Vector3.Zero,Quaternion.Identity,Vector3.One),
         new GarmentSkinning.BonePose("j_asi_a_l",0,new(.1f,0,0),Quaternion.Identity,Vector3.One)};
-    var current=new[]{reference[0] with{Position=new(0,1,0)},reference[1]};
+    var current=new[]{reference[0] with{Position=new(0,1,0)},reference[1] with{Position=new(.1f,1,0)}};// model-space pose
     var palette=new[]{"j_asi_a_l","iv_shiri_l","j_kosi"};
     var w=new[]{new[]{new GarmentSkinning.Influence(0,.5f),new GarmentSkinning.Influence(1,.5f)},
         new[]{new GarmentSkinning.Influence(1,1f)},new[]{new GarmentSkinning.Influence(2,1f)}};

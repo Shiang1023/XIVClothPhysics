@@ -1038,19 +1038,19 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(soft<rigid-.01f))throw new Exception($"compression soft: rigid {rigid}, soft {soft}");
     // Gravity-aware guide: upside down, the hem is released and falls further.
     var inverted=Quaternion.CreateFromAxisAngle(Vector3.UnitZ,MathF.PI);
-    var guideSettings=new ClothSettings{Body=false,Self=false,Gravity=9.8f,Stretch=.95f,Bend=.8f,Iterations=8,Damping=5};
+    var feelSettings=new ClothSettings{Body=false,Self=false,Gravity=9.8f,Stretch=.95f,Bend=.8f,Iterations=8,Damping=5};
     float HemY(GarmentFeel? feel){
         var p=Panel(feel);var targets=(Vector3[])p.Rest.Clone();
         var guide=new GarmentAnimationGuide{Regional=true,Follow=.35f,NearAnchor=1,Hem=.1f,SoftDistance=.2f};
         p.Reset(Vector3.Zero,inverted,targets);
-        for(int k=0;k<240;k++)p.Step(dt,guideSettings,Vector3.Zero,inverted,targets:targets,guide:guide);
+        for(int k=0;k<240;k++)p.Step(dt,feelSettings,Vector3.Zero,inverted,targets:targets,guide:guide);
         return p.P.Where((v,i)=>p.W[i]>0&&p.AnchorDistance[i]>.9f).Average(v=>v.Y);
     }
     float held=HemY(null),released=HemY(Only(f=>f.GravityAwareGuide=true));
     if(!(released<held-.02f))throw new Exception($"gravity-aware guide: held {held}, released {released}");
     // All options together stay finite and pinned at the waist.
     var all=Panel(new GarmentFeel());var t2=(Vector3[])all.Rest.Clone();var g2=new GarmentAnimationGuide{Regional=true,PosedLengths=true,Follow=.35f};
-    for(int k=0;k<120;k++)all.Step(dt,guideSettings,Vector3.Zero,Quaternion.Identity,targets:t2,guide:g2,angularBend:k>60);
+    for(int k=0;k<120;k++)all.Step(dt,feelSettings,Vector3.Zero,Quaternion.Identity,targets:t2,guide:g2,angularBend:k>60);
     if(all.P.Any(v=>!float.IsFinite(v.LengthSquared())))throw new Exception("feel options finite");
     Console.WriteLine($"PASS cloth feel: tether sag {loose:F3}->{tethered:F3} m, compression width {rigid:F3}->{soft:F3} m, inverted hem {held:F3}->{released:F3} m");
 }

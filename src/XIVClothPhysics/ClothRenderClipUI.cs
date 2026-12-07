@@ -39,6 +39,7 @@ public sealed partial class Plugin {
         }
         DrawSkirtWrite(mesh,g,ready);
         DrawWorldCloth(mesh,g);
+        if(!garmentAdvanced)return;
         DrawSnapshot(mesh,g,ready);
         DrawC2();
         if(!ImGui.CollapsingHeader(T("C1 渲染連接驗證","C1 render bridge evidence")))return;

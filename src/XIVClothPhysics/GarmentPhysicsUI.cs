@@ -285,9 +285,10 @@ public sealed partial class Plugin {
                 var worldCapsules=(garmentAppliedPose?.Capsules??garmentLocalCapsules).Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 var stepBody=StepBodySurface();
+                g.Feel=garmentFeel;bool skinFirst=garmentSkinFirst&&stepBody!=null;
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -335,13 +336,16 @@ public sealed partial class Plugin {
             DrawBodySourceCapture();
             if(garment==null){ImGui.TextWrapped(garmentStatus);return;}
             var g=garment;
+            DrawGarmentActorSelection();
+            if(ImGui.Checkbox(T("執行 XPBD","Run XPBD"),ref garmentRun)){garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentHaveRoot=false;}
+            if(garmentBoneCollision&&garmentSettings.Body){ImGui.SameLine();if(ImGui.Button(T("站立時重新校準骨盆","Recalibrate pelvis while standing")))RestartGarment();}
+            DrawSimpleFeel(g);
+            ImGui.Checkbox(T("顯示進階設定（研究用參數）","Show advanced settings (research parameters)"),ref garmentAdvanced);
+            if(garmentAdvanced){
             if(ImGui.CollapsingHeader(T("動作來源","Motion source"))){
             string[] motions=[T("靜止","Stand"),T("模擬擺動","Synthetic sway"),T("角色根節點","Live root motion")];
             for(int i=0;i<motions.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(motions[i],garmentMotion==i)&&garmentMotion!=i){garmentMotion=i;RestartGarment();}}
             }
-            DrawGarmentActorSelection();
-            if(ImGui.Checkbox(T("執行 XPBD","Run XPBD"),ref garmentRun)){garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentHaveRoot=false;}
-            if(garmentBoneCollision&&garmentSettings.Body){ImGui.SameLine();if(ImGui.Button(T("站立時重新校準骨盆","Recalibrate pelvis while standing")))RestartGarment();}
             if(ImGui.CollapsingHeader(T("基本物理參數","Basic physics parameters"))){
             ImGui.SliderFloat(T("重力 (m/s²)","Gravity"),ref garmentSettings.Gravity,0,20);
             ImGui.SliderFloat(T("拉伸硬度","Stretch stiffness"),ref garmentSettings.Stretch,0,1);
@@ -414,6 +418,7 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("單次布面頂點修正上限 (m)","Surface correction per vertex/contact (m)"),ref garmentSurfaceLimit,.002f,.05f,"%.3f");
             if(garmentSurfaceContact)ImGui.TextWrapped(T($"離散布面碰撞：{g.SurfaceFaceCount} / 4000 面；需開啟身體碰撞。超過上限會暫停解算。布面投影不移動固定點，尚無連續碰撞。",$"Discrete surface contact: {g.SurfaceFaceCount} / 4000 faces; requires body projections. Over budget pauses solver. Surface projection leaves pins fixed; no CCD."));
             }
+            DrawFeelControls(g);
             DrawStabilityControls(g);
             DrawBodySurfaceControls(g);
             if(ImGui.CollapsingHeader(T("骨骼蒙皮與動畫導引","Skinning and animation guide"))){
@@ -525,6 +530,7 @@ public sealed partial class Plugin {
                 }
                 ImGui.TextWrapped(T("使用解算座標速度近似動態程度，不辨識動作類型。只降低自由區導引；全可動三角面才參與邊長協調。固定點、碰撞、氣流與手動數值不變。","Uses solver-frame speed as a motion proxy, not gait recognition. Reduces free-region guide; coordinates only fully movable faces. Pins, contacts, air and manual values unchanged."));
             }
+            }
             StepGarment();
             DrawC1(current,g);
             if(!developerMode){
@@ -533,7 +539,7 @@ public sealed partial class Plugin {
                 if(garmentPoseEvidence is GarmentXpbd.PoseEvidence brief&&brief.PinnedOverlap>0)ImGui.TextWrapped(T($"注意：{brief.PinnedOverlap} 個固定粒子與碰撞體重疊。",$"Warning: {brief.PinnedOverlap} pinned particles overlap capsule proxies."));
                 if(!garmentRun||garmentPoseInterrupted)ImGui.TextWrapped(garmentSkinStatus);
             }
-            if(ImGui.CollapsingHeader(T("詳細診斷","Detailed diagnostics"))){
+            if(garmentAdvanced&&ImGui.CollapsingHeader(T("詳細診斷","Detailed diagnostics"))){
             if(garmentAppliedPose!=null)ImGui.TextWrapped("LBS evidence below: latest sampled candidate, not delayed solver pose");
             ImGui.TextWrapped(garmentSkinStatus);
             if(garmentPoseEvidence is GarmentXpbd.PoseEvidence evidence){

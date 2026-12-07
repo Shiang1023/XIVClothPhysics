@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net9.0-windows</TargetFramework><PlatformTarget>x64</PlatformTarget><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <AssemblyName>XIVClothPhysics</AssemblyName><Version>0.5.26.0</Version><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>XIVClothPhysics</AssemblyName><Version>0.5.27.0</Version><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <Target Name="CheckLocalSdk" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(DalamudLibPath)/Dalamud.dll')" Text="Use the actual Taiwan API13 Dalamud DLL directory." />
@@ -50,6 +50,7 @@
     <Compile Include="../Cloth.Core/Cloth.cs" Link="Cloth.cs" />
     <Compile Include="../Cloth.Core/BodyPose.cs" Link="BodyPose.cs" />
     <Compile Include="../Cloth.Core/BodySurface.cs" Link="BodySurface.cs" />
+    <Compile Include="../Cloth.Core/GarmentFeel.cs" Link="GarmentFeel.cs" />
     <None Update="XIVClothPhysics.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

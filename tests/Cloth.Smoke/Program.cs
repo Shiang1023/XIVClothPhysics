@@ -966,3 +966,44 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(new Vector2(seamParticle[0].X,seamParticle[0].Z).Length()<.082f)throw new Exception("particle on UV seam not resolved");
     Console.WriteLine("PASS body skin UV seam is not an opening");
 }
+{
+    // 0.5.26 stability options.
+    const int cols=11,rows=11;var pts=new List<Vector3>();var idx=new List<int>();
+    for(int j=0;j<rows;j++)for(int i=0;i<cols;i++)pts.Add(new(-.125f+.25f*i/(cols-1),-.25f*j/(rows-1),0));
+    for(int j=0;j+1<rows;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
+    GarmentXpbd Panel()=>new(pts.ToArray(),idx.ToArray(),Enumerable.Repeat(true,pts.Count).ToArray(),.1f);
+    var settings=new ClothSettings{Body=false,Self=false,Iterations=8};
+    // Target teleport: without SoftLimits the torn panel stops the solver;
+    // with it the free cloth moves along and keeps running.
+    var hard=Panel();var targets=(Vector3[])hard.Rest.Clone();
+    for(int k=0;k<20;k++)hard.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:targets);
+    var moved=targets.Select(v=>v+new Vector3(.5f,0,0)).ToArray();
+    bool threw=false;try{hard.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);}catch(InvalidOperationException){threw=true;}
+    if(!threw)throw new Exception("control: teleport should trip the hard stability limit");
+    var soft=Panel();soft.SoftLimits=true;
+    for(int k=0;k<20;k++)soft.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:targets);
+    var before=soft.P.Select(p=>p.X).ToArray();
+    soft.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);
+    float meanShift=soft.P.Select((p,i)=>p.X-before[i]).Average();
+    if(soft.TargetJumps!=1||soft.SoftRecoveries!=0||MathF.Abs(meanShift-.5f)>.03f||soft.MaxStretchRatio>1.5f)
+        throw new Exception($"target jump follow: jumps {soft.TargetJumps}, shift {meanShift}, stretch {soft.MaxStretchRatio}");
+    for(int k=0;k<20;k++)soft.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);
+    // With jump handling disabled, the same tear recovers in place instead of throwing.
+    var recover=Panel();recover.SoftLimits=true;recover.JumpThreshold=1000;
+    for(int k=0;k<20;k++)recover.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:targets);
+    recover.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);
+    if(recover.SoftRecoveries!=1||recover.P.Where((p,i)=>recover.W[i]>0).Any(p=>!float.IsFinite(p.X)))throw new Exception("in-place recovery");
+    for(int k=0;k<5;k++)recover.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);
+    // Depenetration cap: a 2 cm push-out must not leave metres per second of bounce.
+    const float r=.05f;var center=new Vector3(0,-.15f,.03f);
+    var leg=Tube((a,t)=>center+new Vector3(-.3f+.6f*t,r*MathF.Cos(a),r*MathF.Sin(a)),32,16,false);
+    var body=new ClothSettings{Body=true,Self=false,Iterations=8};
+    float MaxSpeed(float cap){
+        var panel=Panel();panel.MaxDepenetrationSpeed=cap;var skin=new BodySurface(leg.Points,leg.Indices);
+        panel.Step(dt,body,Vector3.Zero,Quaternion.Identity,bodySurface:skin);
+        return panel.V.Where((v,i)=>panel.W[i]>0).Max(v=>v.Length());
+    }
+    float uncapped=MaxSpeed(0),capped=MaxSpeed(.3f);
+    if(!(uncapped>1f)||!(capped<.5f))throw new Exception($"depenetration cap: uncapped {uncapped}, capped {capped}");
+    Console.WriteLine($"PASS stability options: teleport follow, in-place recovery, depenetration cap ({uncapped:F2} -> {capped:F2} m/s)");
+}

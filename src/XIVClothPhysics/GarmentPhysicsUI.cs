@@ -74,8 +74,8 @@ public sealed partial class Plugin {
         bool sampled=garmentTiming.Due(now,garmentSampleHz);
         bool needsSkin=garmentSkinOverlay||garmentSkinPins||garmentPureSkin;
         long sampleTick=sampled?Stopwatch.GetTimestamp():0;
-        if(sampled)garmentBoneProbe.Sample(player.Key.Address,includeSkin:needsSkin||BodyMeshWanted);
-        bool sampleValid=false;
+        if(sampled){garmentBoneProbe.Sample(player.Key.Address,includeSkin:needsSkin||BodyMeshWanted);CaptureAppliedWriteback();}
+        bool sampleValid=false,held=false;
         try{
             if(garmentBoneProbe.Space!="Model")throw new ArgumentException(garmentBoneProbe.Status);
             Vector3 Find(string name){
@@ -109,12 +109,13 @@ public sealed partial class Plugin {
                 frame.Unpose(cl),frame.Unpose(cr),frame.Unpose(dl),frame.Unpose(dr),
                 garmentLo,garmentHi,garmentThigh*BodyCoreScale,garmentCalf*BodyCoreScale,garmentPelvis*BodyCoreScale,garmentColliderOffset);
             garmentAlignment.AcceptRigid(hip,pelvisRotation,frame);
+            var heldNodes=garmentSkinNodes;var heldRender=garmentSkinRender;
             garmentSkinRender=[];garmentSkinNodes=[];
             if(garmentSkinOverlay||garmentSkinPins||garmentPureSkin){
                 try{
                     if(garmentSource is not LiftMesh mesh||garment==null||mesh.SkinWeights.Length!=mesh.Points.Length)throw new ArgumentException(garmentSource?.SkinStatus??"No mesh");
                     if(garmentBoneProbe.SkinReference.Length==0)throw new ArgumentException(garmentBoneProbe.SkinStatus);
-                    var skinned=GarmentSkinning.Skin(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent);
+                    var skinned=GarmentSkinning.Skin(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,SkinCurrentForTargets());
                     var local=skinned.Select(frame.Unpose).ToArray();
                     var merged=GarmentSkinning.MergeParticles(local,garment.VertexToNode,garment.P.Length,out float seam);
                     float max=local.Select((v,i)=>Vector3.Distance(v,mesh.Points[i])).Max();
@@ -126,15 +127,22 @@ public sealed partial class Plugin {
                     }
                     garmentSkinNodes=merged;
                     garmentPoseEvidence=garment.InspectPose(merged,candidate,garmentSettings.Gap);
-                }catch(Exception ex){garmentSkinStatus="Skin unavailable: "+ex.Message;garmentSkinNodes=[];}
+                }catch(Exception ex){
+                    garmentSkinStatus="Skin unavailable: "+ex.Message;garmentSkinNodes=[];
+                    if(CanHoldPose(now)&&heldNodes.Length>0){garmentSkinNodes=heldNodes;garmentSkinRender=heldRender;held=true;garmentHeldSamples++;garmentSkinStatus="Holding last skin: "+ex.Message;}
+                }
             }else garmentSkinStatus="Skin sampling disabled";
             SampleBodySkin(sampled,frame.Unpose);
-            garmentLocalCapsules=candidate;if(sampled||garmentLastValidPose<0)garmentLastValidPose=now;
+            garmentLocalCapsules=candidate;if(!held&&(sampled||garmentLastValidPose<0))garmentLastValidPose=now;
             float angle=2*MathF.Acos(Math.Clamp(MathF.Abs(frame.Rotation.W),0,1))*180/MathF.PI;
             garmentAlignmentStatus=$"Hip/top raw distance {garmentAlignment.RawDistance:F3} m | hip delta {garmentAlignment.Delta.Length():F3} m (Y {garmentAlignment.Delta.Y:F3}) | pelvis rotation {angle:F1} deg | pose {garmentBoneProbe.PoseIndex}";
-            sampleValid=!needsSkin||garmentSkinNodes.Length>0;garmentFreshPose=sampled&&sampleValid;
+            sampleValid=!held&&(!needsSkin||garmentSkinNodes.Length>0);garmentFreshPose=sampled&&sampleValid;
             garmentCollisionStatus=$"Sampled model-space leg bones (limit {(garmentSampleHz==0?"per preview update":garmentSampleHz+" Hz")}), rigid pelvis alignment";return true;
         }catch(Exception ex){
+            if(CanHoldPose(now)&&garmentLocalCapsules.Length>0){
+                // Short glitch: keep simulating on the last timeline pose.
+                garmentHeldSamples++;garmentCollisionStatus="Holding last pose: "+ex.Message;return true;
+            }
             garmentPoseInterrupted=true;
             double age=garmentLastValidPose<0?double.PositiveInfinity:now-garmentLastValidPose;
             if(age>.25)garmentLocalCapsules=[];
@@ -277,6 +285,7 @@ public sealed partial class Plugin {
                 var worldCapsules=(garmentAppliedPose?.Capsules??garmentLocalCapsules).Select(c=>new BodyCapsule(Cloth.World(c.A,garmentOrigin,garmentRotation),Cloth.World(c.B,garmentOrigin,garmentRotation),c.Radius)).ToArray();
                 Vector3[]? subSkin=null;
                 var stepBody=StepBodySurface();
+                g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact,garmentSurfaceLimit,garmentPinRelief,garmentPinReliefLimit,garmentSideRecovery,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
@@ -405,6 +414,7 @@ public sealed partial class Plugin {
             ImGui.SliderFloat(T("單次布面頂點修正上限 (m)","Surface correction per vertex/contact (m)"),ref garmentSurfaceLimit,.002f,.05f,"%.3f");
             if(garmentSurfaceContact)ImGui.TextWrapped(T($"離散布面碰撞：{g.SurfaceFaceCount} / 4000 面；需開啟身體碰撞。超過上限會暫停解算。布面投影不移動固定點，尚無連續碰撞。",$"Discrete surface contact: {g.SurfaceFaceCount} / 4000 faces; requires body projections. Over budget pauses solver. Surface projection leaves pins fixed; no CCD."));
             }
+            DrawStabilityControls(g);
             DrawBodySurfaceControls(g);
             if(ImGui.CollapsingHeader(T("骨骼蒙皮與動畫導引","Skinning and animation guide"))){
             ImGui.TextWrapped(current.SkinStatus);

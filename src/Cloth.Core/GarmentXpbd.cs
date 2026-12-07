@@ -143,6 +143,17 @@ public sealed class GarmentXpbd {
     public float MaxAnimatedEdgeRatio {get;private set;}=1;
     public float MaxGuideError {get;private set;}
     public int BodyContacts {get;private set;}
+    // Stability options (off by default; the plugin turns them on).
+    // SoftLimits: a teleporting target (pose switch, Brio jump) moves the free
+    // cloth with it instead of stretching it, and the displacement/stretch
+    // guards recover in place instead of throwing.
+    public bool SoftLimits {get;set;}
+    public float JumpThreshold {get;set;}=.05f;
+    // Outward speed a collision push may leave in the velocity (m/s); <=0 off.
+    public float MaxDepenetrationSpeed {get;set;}
+    public int TargetJumps {get;private set;}
+    public int SoftRecoveries {get;private set;}
+    public float LastTargetJump {get;private set;}
     public int BodySurfaceContacts {get;private set;}
     public int BodySurfaceResidual {get;private set;}
     public float BodySurfaceDepth {get;private set;}
@@ -306,7 +317,22 @@ public sealed class GarmentXpbd {
         if(stability!=null)rootVelocity=GarmentStability.Limit(rootVelocity,stability.MaxLagSpeed);
         float carry=1-s.Inertia,damp=MathF.Exp(-s.Damping*dt);
         var dq=q*Quaternion.Conjugate(frameRotation);
+        bool jump=false;
+        if(SoftLimits&&targets!=null&&previousTargets!=null&&previousTargets.Length==P.Length){
+            float maxJump=0;
+            for(int i=0;i<P.Length;i++)maxJump=Math.Max(maxJump,Vector3.DistanceSquared(Cloth.World(targets[i],o,q),Cloth.World(previousTargets[i],frameOrigin,frameRotation)));
+            LastTargetJump=MathF.Sqrt(maxJump);
+            jump=float.IsFinite(JumpThreshold)&&JumpThreshold>0&&LastTargetJump>JumpThreshold;
+            if(jump)TargetJumps++;
+        }
         for(int i=0;i<P.Length;i++){
+            if(jump&&W[i]>0){
+                // Move with the animation; keep the cloth's offset from it.
+                P[i]+=Cloth.World(targets![i],o,q)-Cloth.World(previousTargets![i],frameOrigin,frameRotation);
+                Prev[i]=P[i];V[i]=Vector3.Zero;
+                if(air!=null)airVelocity[i]=Vector3.Zero;
+                continue;
+            }
             if(W[i]==0){
                 Prev[i]=P[i];var target=Cloth.World(targets?[i]??Rest[i],o,q);
                 P[i]=reliefActive&&reliefEligible[i]?RelievePin(target,capsules!,s.Gap,pinReliefLimit):target;
@@ -408,7 +434,15 @@ public sealed class GarmentXpbd {
         if(surfaceActive)SurfaceResidual=GarmentSurfaceContacts.Inspect(P,W,surfaceFaces,capsules!,s.Gap);
         MaxDisplacement=0;MaxStretchRatio=1;HemMaxOffset=0;float hemSquared=0,hemSpeedSquared=0,hemY=0;
         for(int i=0;i<P.Length;i++){
-            if(W[i]>0){V[i]=(P[i]-Prev[i])/dt;if(contactNormals[i].LengthSquared()>1e-12f)V[i]=GarmentContacts.Friction(V[i]-rootVelocity,contactNormals[i],friction)+rootVelocity;float speed=V[i].Length();if(speed>3)V[i]*=3/speed;
+            if(W[i]>0){V[i]=(P[i]-Prev[i])/dt;if(contactNormals[i].LengthSquared()>1e-12f)V[i]=GarmentContacts.Friction(V[i]-rootVelocity,contactNormals[i],friction)+rootVelocity;
+                if(MaxDepenetrationSpeed>0&&contactNormals[i].LengthSquared()>1e-12f){
+                    // A push-out is a position fix, not an impulse: keep at most
+                    // MaxDepenetrationSpeed of it as outward velocity.
+                    float push=contactNormals[i].Length();var n=contactNormals[i]/push;
+                    float vn=Vector3.Dot(V[i],n),excess=push/dt-MaxDepenetrationSpeed;
+                    if(vn>0&&excess>0)V[i]-=n*Math.Min(vn,excess);
+                }
+                float speed=V[i].Length();if(speed>3)V[i]*=3/speed;
                 if(s.Body&&capsules!=null)foreach(var c in capsules)MaxBodyPenetration=Math.Max(MaxBodyPenetration,GarmentContacts.Penetration(P[i],c,s.Gap));}
             if(W[i]==0&&s.Body&&capsules!=null){float depth=PinDepth(P[i],capsules,s.Gap);if(depth>1e-5f)ResidualPinnedOverlap++;MaxPinnedPenetration=Math.Max(MaxPinnedPenetration,depth);}
             if(!Finite(P[i])||!Finite(V[i]))throw new InvalidOperationException("Nonfinite garment simulation");
@@ -447,6 +481,18 @@ public sealed class GarmentXpbd {
             }
         }
         previousTargets=targets==null?null:(Vector3[])targets.Clone();
+        if(SoftLimits&&float.IsFinite(MaxDisplacement)&&float.IsFinite(MaxStretchRatio)&&(MaxDisplacement>.75f||MaxStretchRatio>8)){
+            // Recover in place: torn or runaway cloth snaps to the animated
+            // shape (stretch) or is pulled back within 0.6 m (displacement).
+            bool torn=MaxStretchRatio>8;
+            for(int i=0;i<P.Length;i++){
+                if(W[i]==0)continue;
+                var target=Cloth.World(targets?[i]??Rest[i],o,q);var offset=P[i]-target;float error=offset.Length();
+                if(torn)P[i]=target;else if(error>.6f)P[i]=target+offset*(.6f/error);else continue;
+                Prev[i]=P[i];V[i]=Vector3.Zero;
+            }
+            SoftRecoveries++;return;
+        }
         if(MaxDisplacement>.75f||!float.IsFinite(MaxStretchRatio)||MaxStretchRatio>8)throw new InvalidOperationException("Garment stability limit reached");
     }
     public Vector3 LocalVertex(int index)=>Cloth.Local(P[VertexToNode[index]],frameOrigin,frameRotation);

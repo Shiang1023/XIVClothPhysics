@@ -51,7 +51,7 @@ public sealed partial class Plugin {
         try{
             if(garmentBoneProbe.SkinReference.Length==0)throw new ArgumentException(garmentBoneProbe.SkinStatus);
             var valid=new bool[source.Points.Length];
-            var skinned=GarmentSkinning.SkinTolerant(source.Points,source.Weights,source.Palette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,valid,out bodyMissingBones);
+            var skinned=GarmentSkinning.SkinTolerant(source.Points,source.Weights,source.Palette,garmentBoneProbe.SkinReference,SkinCurrentForTargets(),valid,out bodyMissingBones);
             int ok=valid.Count(x=>x);
             if(ok<valid.Length/2)throw new ArgumentException($"only {ok}/{valid.Length} skin vertices have sampled bones");
             bodyLocal=skinned.Select(unpose).ToArray();bodyValid=valid;bodySkinFailures=0;

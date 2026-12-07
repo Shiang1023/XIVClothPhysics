@@ -27,6 +27,10 @@ internal sealed class BrioSkirtLayer : IDisposable {
     bool disposed;
     public string? Error {get;private set;}
     public int Frames {get;private set;}
+    // Fade to zero over the filter instead of dropping offsets when the actor
+    // check fails for a frame.
+    public bool FadeOnInvalid {get;set;}
+    public Dictionary<string,Vector3> AppliedSnapshot(){lock(gate)return new(appliedOffsets);}
 
     public BrioSkirtLayer(IGameObject actor,GarmentActorKey key,Func<bool> validActor){
         this.key=key;this.validActor=validActor;
@@ -79,12 +83,13 @@ internal sealed class BrioSkirtLayer : IDisposable {
             long now=Stopwatch.GetTimestamp();
             float dt=lastFrame==0?1f/60:Math.Clamp((float)Stopwatch.GetElapsedTime(lastFrame,now).TotalSeconds,0,.05f);
             lastFrame=now;
-            if(disposed||Error!=null||offsets.Count==0||!validActor()){
+            bool valid=validActor();
+            if(disposed||Error!=null||offsets.Count==0||!valid&&(!FadeOnInvalid||appliedOffsets.Count==0)){
                 appliedOffsets.Clear();
                 return;
             }
             double age=Stopwatch.GetElapsedTime(updated,now).TotalSeconds;
-            float weight=Math.Clamp((float)((.35-age)/.15),0,1);
+            float weight=valid?Math.Clamp((float)((.35-age)/.15),0,1):0;
             if(weight==0&&appliedOffsets.Values.All(v=>v.LengthSquared()<1e-8f)){appliedOffsets.Clear();return;}
             var entity=getEntity.Invoke(manager,[entityId]);
             if(entity==null||!actorObject.DeclaringType!.IsInstanceOfType(entity)||actorObject.GetValue(entity) is not IGameObject actor||

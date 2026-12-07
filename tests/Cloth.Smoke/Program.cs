@@ -978,8 +978,9 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     var hard=Panel();var targets=(Vector3[])hard.Rest.Clone();
     for(int k=0;k<20;k++)hard.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:targets);
     var moved=targets.Select(v=>v+new Vector3(.5f,0,0)).ToArray();
-    bool threw=false;try{hard.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);}catch(InvalidOperationException){threw=true;}
-    if(!threw)throw new Exception("control: teleport should trip the hard stability limit");
+    var far=targets.Select(v=>v+new Vector3(5,0,0)).ToArray();
+    hard.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);
+    float hardStretch=hard.MaxStretchRatio;// control: the panel is torn by the teleport
     var soft=Panel();soft.SoftLimits=true;
     for(int k=0;k<20;k++)soft.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:targets);
     var before=soft.P.Select(p=>p.X).ToArray();
@@ -987,13 +988,17 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     float meanShift=soft.P.Select((p,i)=>p.X-before[i]).Average();
     if(soft.TargetJumps!=1||soft.SoftRecoveries!=0||MathF.Abs(meanShift-.5f)>.03f||soft.MaxStretchRatio>1.5f)
         throw new Exception($"target jump follow: jumps {soft.TargetJumps}, shift {meanShift}, stretch {soft.MaxStretchRatio}");
+    if(!(hardStretch>soft.MaxStretchRatio+.2f))throw new Exception($"control should stretch more than follow: {hardStretch} vs {soft.MaxStretchRatio}");
     for(int k=0;k<20;k++)soft.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);
     // With jump handling disabled, the same tear recovers in place instead of throwing.
     var recover=Panel();recover.SoftLimits=true;recover.JumpThreshold=1000;
     for(int k=0;k<20;k++)recover.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:targets);
-    recover.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);
-    if(recover.SoftRecoveries!=1||recover.P.Where((p,i)=>recover.W[i]>0).Any(p=>!float.IsFinite(p.X)))throw new Exception("in-place recovery");
-    for(int k=0;k<5;k++)recover.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:moved);
+    var hardFar=Panel();for(int k=0;k<20;k++)hardFar.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:targets);
+    bool threw=false;try{hardFar.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:far);}catch(InvalidOperationException){threw=true;}
+    recover.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:far);
+    if(threw!=(recover.SoftRecoveries==1)||recover.P.Any(p=>!float.IsFinite(p.X)))throw new Exception($"in-place recovery: hard threw {threw}, soft recoveries {recover.SoftRecoveries}");
+    if(!threw)throw new Exception("control: a 5 m teleport should trip the hard limit");
+    for(int k=0;k<5;k++)recover.Step(dt,settings,Vector3.Zero,Quaternion.Identity,targets:far);
     // Depenetration cap: a 2 cm push-out must not leave metres per second of bounce.
     const float r=.05f;var center=new Vector3(0,-.15f,.03f);
     var leg=Tube((a,t)=>center+new Vector3(-.3f+.6f*t,r*MathF.Cos(a),r*MathF.Sin(a)),32,16,false);

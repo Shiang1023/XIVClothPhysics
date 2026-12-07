@@ -1044,8 +1044,10 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     float rigid=Width(null),soft=Width(Only(f=>f.CompressionSoft=true));
     if(!(soft<rigid-.01f))throw new Exception($"compression soft: rigid {rigid}, soft {soft}");
     // Gravity-aware guide: upside down, the hem is released and falls further.
-    var inverted=Quaternion.CreateFromAxisAngle(Vector3.UnitZ,MathF.PI);
-    var feelSettings=new ClothSettings{Body=false,Self=false,Gravity=9.8f,Stretch=.95f,Bend=.8f,Iterations=8,Damping=5};
+    // Tilted 25° off vertical so gravity has a component across the fabric (a perfectly
+    // vertical inverted sheet is a column that cannot buckle).
+    var inverted=Quaternion.CreateFromAxisAngle(Vector3.UnitX,.44f)*Quaternion.CreateFromAxisAngle(Vector3.UnitZ,MathF.PI);
+    var feelSettings=new ClothSettings{Body=false,Self=false,Gravity=9.8f,Stretch=.95f,Bend=.3f,Iterations=8,Damping=5};
     float HemY(GarmentFeel? feel){
         var p=Panel(feel);var targets=(Vector3[])p.Rest.Clone();
         var guide=new GarmentAnimationGuide{Regional=true,Follow=.35f,NearAnchor=1,Hem=.1f,SoftDistance=.2f};

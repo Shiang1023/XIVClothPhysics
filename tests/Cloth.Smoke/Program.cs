@@ -1100,3 +1100,21 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(p[0]!=prev[0]&&Vector3.Distance(p[0]-prev[0],Vector3.Zero)>.03f)throw new Exception("untrap must not inject velocity");
     Console.WriteLine("PASS trapped cloth walks back out of the skin");
 }
+{
+    // 0.5.30: only bind-pose overlap is tolerated; a target that sinks into
+    // the hips in a bent pose no longer lets the cloth follow it inside.
+    const float r=.08f;
+    var leg=Tube((a,t)=>new(r*MathF.Cos(a),-.4f+.4f*t,r*MathF.Sin(a)),32,12,false);
+    var skin=new BodySurface(leg.Points,leg.Indices);
+    var rest=BodySurface.RestOverlapFor(skin,[new Vector3(.074f,-.2f,0),new Vector3(.1f,-.2f,0)],.03f);
+    if(MathF.Abs(rest[0]+.006f)>.0005f||!float.IsPositiveInfinity(rest[1]))throw new Exception($"rest overlap: {rest[0]} {rest[1]}");
+    float Settle(float[]? overlap){
+        var p=new[]{new Vector3(.068f,-.2f,0)};var target=new[]{new Vector3(.06f,-.2f,0)};// target sunk 2 cm
+        skin.RestOverlap=overlap;skin.Detect(p,[1f],.03f,target);
+        for(int it=0;it<6;it++)skin.Project(p,[1f],null,.003f,.03f,.02f);
+        skin.RestOverlap=null;return new Vector2(p[0].X,p[0].Z).Length();
+    }
+    float clear=Settle([float.PositiveInfinity]),authored=Settle([-.006f]),legacy=Settle(null);
+    if(MathF.Abs(clear-.083f)>.0005f||MathF.Abs(authored-.074f)>.0005f||legacy>.0685f)throw new Exception($"rest-pose tolerance: clear {clear}, authored {authored}, legacy {legacy}");
+    Console.WriteLine($"PASS bind-pose overlap tolerance (clear {clear:F3}, authored {authored:F3}, pose-target legacy {legacy:F3})");
+}

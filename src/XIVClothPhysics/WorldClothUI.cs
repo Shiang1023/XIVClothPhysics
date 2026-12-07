@@ -41,10 +41,12 @@ public sealed partial class Plugin {
         for(int f=0;f<faces;f+=step){
             int i=3*f,a=mesh.Indices[i],b=mesh.Indices[i+1],c=mesh.Indices[i+2];
             if(!Project(a)||!Project(b)||!Project(c))continue;
-            drawList.AddTriangle(worldClothScreen[a],worldClothScreen[b],worldClothScreen[c],0xC070ED58u,1);
+            // Yellow: pinned waist band (follows the game's own skinning, not physics).
+            bool pinned=solver.IsPinned(a)&&solver.IsPinned(b)&&solver.IsPinned(c);
+            drawList.AddTriangle(worldClothScreen[a],worldClothScreen[b],worldClothScreen[c],pinned?0xC040D8F0u:0xC070ED58u,1);
             drawn++;
         }
         DrawBodySurfaceWorld(toWorld,pose);
-        ImGui.TextWrapped(T($"綠線為物理解算，每幀顯示 {drawn} 個三角面；線框可穿過前景顯示。",$"Solved cloth: {drawn} projected triangles. Wireframe draws through foreground geometry."));
+        ImGui.TextWrapped(T($"綠線為物理解算、黃線為固定的腰部區（跟隨遊戲原本蒙皮），每幀顯示 {drawn} 個三角面；線框可穿過前景顯示。",$"Solved cloth: {drawn} projected triangles. Wireframe draws through foreground geometry."));
     }
 }

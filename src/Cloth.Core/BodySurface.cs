@@ -82,6 +82,17 @@ public sealed class BodySurface {
     // Coarse vertex grid (4 cm) for the deep "trapped inside" test.
     int[] coarseStart=[],coarseVerts=[];int cx,cy,cz;const float CoarseCell=.04f;
     public bool UntrapEnabled {get;set;}=true;
+    // Per-particle overlap the garment already has with the skin in the bind
+    // pose (<=0, PositiveInfinity = clear). When set, only this authored depth
+    // is tolerated; a skinned target that sinks into the hips in a bent pose
+    // (LBS collapse) no longer licenses the cloth to follow it inside.
+    public float[]? RestOverlap {get;set;}
+    public static float[] RestOverlapFor(BodySurface rest,IReadOnlyList<Vector3> nodes,float band){
+        var result=new float[nodes.Count];
+        for(int i=0;i<result.Length;i++)
+            result[i]=rest.Query(nodes[i],band+.015f,out _,out float s)&&s<0?Math.Max(s,-band):float.PositiveInfinity;
+        return result;
+    }
     public int Untrapped {get;private set;}
     Vector3 gridMin;float cellSize=.04f;int nx,ny,nz;
     float searchRadius=.04f;
@@ -330,8 +341,9 @@ public sealed class BodySurface {
             int v=NearestVertex(p[i],radius);if(v<0||vertexNormal[v]==Vector3.Zero||boundaryVertex[v])continue;
             var n=vertexNormal[v];
             if(Vector3.Dot(p[i]-position[v],n)>=-band*.5f)continue;   // not inside
-            if(Vector3.Dot(targets[i]-position[v],n)<-.005f)continue;  // target itself inside: authored
-            var move=offset*(Math.Min(step,gap)/gap);
+            // Walk toward the animated target when it is outside; if the target
+            // itself has sunk into the body (bent pose), push out along the skin normal.
+            var move=Vector3.Dot(targets[i]-position[v],n)>=-.005f?offset*(Math.Min(step,gap)/gap):n*step;
             p[i]+=move;prev[i]+=move;Untrapped++;
         }
         return Untrapped;
@@ -359,6 +371,7 @@ public sealed class BodySurface {
             if(targets!=null&&n>0){
                 bool ok=Nearest(targets[i],i,out _,out float d,out float s);
                 targetSigned[i]=ok&&d<=band+.015f?s:float.PositiveInfinity;
+                if(RestOverlap!=null&&RestOverlap.Length==p.Length)targetSigned[i]=RestOverlap[i];
                 if(targetSigned[i]<0)AuthoredOverlap++;
             }
         }

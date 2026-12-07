@@ -107,7 +107,7 @@ public sealed partial class Plugin {
             // solver applies that frame once, preserving the sampled positions.
             var candidate=GarmentLegProxy.FromDoubleKnees(frame.Unpose(al),frame.Unpose(ar),frame.Unpose(bl),frame.Unpose(br),
                 frame.Unpose(cl),frame.Unpose(cr),frame.Unpose(dl),frame.Unpose(dr),
-                garmentLo,garmentHi,garmentThigh*BodyCoreScale,garmentCalf*BodyCoreScale,garmentPelvis*BodyCoreScale,garmentColliderOffset);
+                garmentLo,garmentHi,garmentThigh*BodyCoreScale,garmentCalf*BodyCoreScale,garmentPelvis*PelvisCoreScale,garmentColliderOffset);
             garmentAlignment.AcceptRigid(hip,pelvisRotation,frame);
             var heldNodes=garmentSkinNodes;var heldRender=garmentSkinRender;
             garmentSkinRender=[];garmentSkinNodes=[];

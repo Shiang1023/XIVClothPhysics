@@ -11,10 +11,13 @@ public sealed partial class Plugin {
     float bodyBand=.03f,bodyLimit=.02f,bodyCoreScale=.8f;
     Vector3[] bodyLocal=[],bodyWorld=[];
     bool[] bodyValid=[];
-    int bodyMissingBones,bodySkinFailures;
+    int bodyMissingBones,bodySkinFailures,bodyHipVertices,bodyRestOverlap;
+    const int HipCoverage=150;
     string bodySourceStatus="No body skin source",bodySkinStatus="Body skin not sampled",bodyFitStatus="";
     bool BodyMeshWanted=>bodyMeshCollision&&bodySurface!=null&&bodyActiveSource!=null;
     // Shrink capsules only while a sampled skin is actually available.
+    // The pelvis capsule only shrinks to a core when the skin really covers the hips.
+    float PelvisCoreScale=>bodyHipVertices>=HipCoverage?BodyCoreScale:1f;
     float BodyCoreScale=>BodyMeshWanted&&bodyLocal.Length==bodyActiveSource!.Points.Length?Math.Clamp(bodyCoreScale,.5f,1f):1f;
 
     BodySurfaceSource? CollectBodySkin(int lod,out string status){
@@ -39,7 +42,15 @@ public sealed partial class Plugin {
         if(source==null){bodySourceStatus=status+" | capture a Bibo+ body/legs model first";return;}
         try{
             bodySurface=new BodySurface(source.Points,source.Indices,source.DominantBones()){InvertNormals=bodyInvertNormals};
+            bodySurface.Update(source.Points,null,.04f);
             bodyActiveSource=source;
+            int kosi=Array.IndexOf(source.Palette,"j_kosi");
+            bodyHipVertices=kosi<0?0:source.DominantBones().Count(b=>b==kosi);
+            if(garment!=null){
+                bodySurface.RestOverlap=BodySurface.RestOverlapFor(bodySurface,garment.Rest,bodyBand);
+                bodyRestOverlap=bodySurface.RestOverlap.Count(x=>x<0);
+            }
+            status+=$" | hip (j_kosi) skin vertices {bodyHipVertices}{(bodyHipVertices<HipCoverage?" — hips not covered, pelvis capsule kept full size":"")} | bind-pose overlap {bodyRestOverlap}";
             bodySourceStatus=status+$" | open edges {bodySurface.BoundaryEdges} | outward vote {bodySurface.OrientationScore:F2}{(bodySurface.AutoFlipped?" (winding flipped)":"")}";
         }catch(Exception ex){bodySurface=null;bodySourceStatus="Body surface failed: "+ex.Message;}
     }

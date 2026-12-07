@@ -21,7 +21,8 @@ internal sealed class BrioSkirtLayer : IDisposable {
     readonly Func<bool> validActor;
     readonly Dictionary<string,object> boneIds=new();
     Dictionary<string,Vector3> offsets=new();
-    long updated;
+    long updated,lastFrame;
+    readonly Dictionary<string,Vector3> appliedOffsets=new();
     object? capability,original,shadow;
     bool disposed;
     public string? Error {get;private set;}
@@ -75,7 +76,16 @@ internal sealed class BrioSkirtLayer : IDisposable {
     void Begin(){
         lock(gate)try{
             Restore();
-            if(disposed||Error!=null||offsets.Count==0||Stopwatch.GetElapsedTime(updated).TotalSeconds>.2||!validActor())return;
+            long now=Stopwatch.GetTimestamp();
+            float dt=lastFrame==0?1f/60:Math.Clamp((float)Stopwatch.GetElapsedTime(lastFrame,now).TotalSeconds,0,.05f);
+            lastFrame=now;
+            if(disposed||Error!=null||offsets.Count==0||!validActor()){
+                appliedOffsets.Clear();
+                return;
+            }
+            double age=Stopwatch.GetElapsedTime(updated,now).TotalSeconds;
+            float weight=Math.Clamp((float)((.35-age)/.15),0,1);
+            if(weight==0&&appliedOffsets.Values.All(v=>v.LengthSquared()<1e-8f)){appliedOffsets.Clear();return;}
             var entity=getEntity.Invoke(manager,[entityId]);
             if(entity==null||!actorObject.DeclaringType!.IsInstanceOfType(entity)||actorObject.GetValue(entity) is not IGameObject actor||
                actor.Address!=key.Address||actor.ObjectIndex!=key.Index||actor.GameObjectId!=key.Id)return;
@@ -85,7 +95,14 @@ internal sealed class BrioSkirtLayer : IDisposable {
             foreach(var (name,delta) in offsets){
                 if(!boneIds.TryGetValue(name,out var id))boneIds[name]=id=Activator.CreateInstance(boneIdType,name,0,slot)!;
                 var bone=getBonePose.Invoke(copy,[id]);
-                var value=identity.GetValue(null)!;translation.SetValue(value,delta);
+                // Filter in pose time so a repeated solver sample still moves continuously.
+                var prior=appliedOffsets.GetValueOrDefault(name);
+                var step=(weight*delta-prior)*(1-MathF.Exp(-dt/.035f));
+                float distance=step.Length();
+                if(distance>2.5f*dt)step*=2.5f*dt/distance;
+                var filtered=prior+step;
+                appliedOffsets[name]=filtered;
+                var value=identity.GetValue(null)!;translation.SetValue(value,filtered);
                 apply.Invoke(bone,[value,null,none,position,disabled,noMirror,true]);
             }
             capability=cap;original=previous;shadow=copy;

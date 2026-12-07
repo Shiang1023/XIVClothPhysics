@@ -861,7 +861,7 @@ foreach(bool reverse in new[]{false,true}){
     var tube=Tube((a,t)=>new(r*MathF.Cos(a),-.4f+.4f*t,r*MathF.Sin(a)),32,12,reverse);
     var surface=new BodySurface(tube.Points,tube.Indices);
     if(surface.BoundaryEdges!=64)throw new Exception("tube boundary edges");
-    if(!surface.Query(new(.1f,-.2f,0),.04f,out _,out float outside)||MathF.Abs(outside-.02f)>.002f)throw new Exception($"outside sign (reverse {reverse}): {outside}");
+    if(!surface.Query(new(.1f,-.2f,0),.04f,out _,out float outsideSigned)||MathF.Abs(outsideSigned-.02f)>.002f)throw new Exception($"outside sign (reverse {reverse}): {outsideSigned}");
     if(!surface.Query(new(.07f,-.2f,0),.04f,out _,out float inside)||MathF.Abs(inside+.01f)>.002f)throw new Exception($"inside sign (reverse {reverse}): {inside}");
     var particles=new[]{new Vector3(.07f,-.2f,0),new Vector3(0,-.2f,.02f),new Vector3(.12f,-.2f,0),new Vector3(.07f,.01f,0)};
     var original=(Vector3[])particles.Clone();var weights=new[]{1f,1f,1f,1f};

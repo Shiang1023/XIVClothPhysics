@@ -322,7 +322,9 @@ public sealed class BodySurface {
         Untrapped=0;
         if(!UntrapEnabled||targets.Length!=p.Length||prev.Length!=p.Length||candidateCount.Length!=p.Length)return 0;
         for(int i=0;i<p.Length;i++){
-            if(w[i]==0||candidateCount[i]>0)continue;
+            if(w[i]==0)continue;
+            // Within the band Project already resolves it.
+            if(candidateCount[i]>0&&Nearest(p[i],i,out _,out float near,out _)&&near<=band)continue;
             var offset=targets[i]-p[i];float gap=offset.Length();
             if(gap<=band)continue;
             int v=NearestVertex(p[i],radius);if(v<0||vertexNormal[v]==Vector3.Zero||boundaryVertex[v])continue;

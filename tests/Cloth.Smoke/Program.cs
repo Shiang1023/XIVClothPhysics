@@ -935,12 +935,21 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     var rng=new Random(1);
     var ps=Enumerable.Range(0,3000).Select(_=>{float a=(float)(rng.NextDouble()*2*Math.PI),rr=.07f+(float)rng.NextDouble()*.04f;return new Vector3(rr*MathF.Cos(a),-.55f+.5f*(float)rng.NextDouble(),rr*MathF.Sin(a));}).ToArray();
     var ws=Enumerable.Repeat(1f,ps.Length).ToArray();
-    var watch=System.Diagnostics.Stopwatch.StartNew();
-    for(int step=0;step<10;step++){
-        skin.Update(dense.Points,null,.045f);skin.Detect(ps,ws,.03f);
+    double tu=0,td=0,tp=0;
+    for(int step=0;step<23;step++){
+        long t0=System.Diagnostics.Stopwatch.GetTimestamp();
+        skin.Update(dense.Points,null,.045f);
+        long t1=System.Diagnostics.Stopwatch.GetTimestamp();
+        skin.Detect(ps,ws,.03f);
+        long t2=System.Diagnostics.Stopwatch.GetTimestamp();
         for(int it=0;it<12;it++)skin.Project(ps,ws,null,.003f,.03f,.02f);
+        long t3=System.Diagnostics.Stopwatch.GetTimestamp();
+        if(step<3)continue;
+        tu+=System.Diagnostics.Stopwatch.GetElapsedTime(t0,t1).TotalMilliseconds/20;
+        td+=System.Diagnostics.Stopwatch.GetElapsedTime(t1,t2).TotalMilliseconds/20;
+        tp+=System.Diagnostics.Stopwatch.GetElapsedTime(t2,t3).TotalMilliseconds/20;
     }
-    double ms=watch.Elapsed.TotalMilliseconds/10;
+    double ms=tu+td+tp;
     if(ps.Any(p=>new Vector2(p.X,p.Z).Length()<.08f+.0025f-1e-4f&&new Vector2(p.X,p.Z).Length()>.08f-.03f))throw new Exception("dense skin left particles inside");
-    Console.WriteLine($"PASS dense skin contact: {skin.FaceCount} faces, {ps.Length} particles, {ms:F2} ms per solver step (update+detect+12 iterations)");
+    Console.WriteLine($"PASS dense skin contact: {skin.FaceCount} faces, {ps.Length} particles, {ms:F2} ms per solver step (update {tu:F2} + detect {td:F2} + 12 iterations {tp:F2})");
 }

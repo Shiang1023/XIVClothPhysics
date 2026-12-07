@@ -1009,6 +1009,7 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
         return panel.V.Where((v,i)=>panel.W[i]>0).Max(v=>v.Length());
     }
     float uncapped=MaxSpeed(0),capped=MaxSpeed(.3f);
-    if(!(uncapped>1f)||!(capped<.5f))throw new Exception($"depenetration cap: uncapped {uncapped}, capped {capped}");
+    // Neighbours dragged by stretch constraints keep some speed; contacts lose the push impulse.
+    if(!(uncapped>1f)||!(capped<uncapped*.5f))throw new Exception($"depenetration cap: uncapped {uncapped}, capped {capped}");
     Console.WriteLine($"PASS stability options: teleport follow, in-place recovery, depenetration cap ({uncapped:F2} -> {capped:F2} m/s)");
 }

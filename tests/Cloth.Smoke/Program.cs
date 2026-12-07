@@ -1118,3 +1118,20 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(MathF.Abs(clear-.083f)>.0005f||MathF.Abs(authored-.074f)>.0005f||legacy>.0685f)throw new Exception($"rest-pose tolerance: clear {clear}, authored {authored}, legacy {legacy}");
     Console.WriteLine($"PASS bind-pose overlap tolerance (clear {clear:F3}, authored {authored:F3}, pose-target legacy {legacy:F3})");
 }
+{
+    // 0.5.31: pins from skirt-bone weights instead of the top height band.
+    const int cols=7,rows=9;var pts=new List<Vector3>();var idx=new List<int>();
+    for(int j=0;j<rows;j++)for(int i=0;i<cols;i++)pts.Add(new(-.06f+.12f*i/(cols-1),-.24f*j/(rows-1),0));
+    for(int j=0;j+1<rows;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
+    var palette=new[]{"j_kosi","j_sk_f_a_l"};
+    // Rows 0-1 waist (j_kosi), row 2 blended 50/50, rows 3+ skirt bone.
+    var weights=pts.Select((p,i)=>{int row=i/cols;return row<2?new[]{new GarmentSkinning.Influence(0,1f)}:row==2?new[]{new GarmentSkinning.Influence(0,.5f),new GarmentSkinning.Influence(1,.5f)}:new[]{new GarmentSkinning.Influence(1,1f)};}).ToArray();
+    var pins=SkirtFit.WeightPins(palette,weights);
+    if(pins==null||pins.Count(x=>x)!=2*cols)throw new Exception("weight pins: waist rows only");
+    var g=new GarmentXpbd(pts.ToArray(),idx.ToArray(),Enumerable.Repeat(true,pts.Count).ToArray(),.5f,true,pins);
+    if(!g.PinsFromOverride||g.PinnedCount!=2*cols)throw new Exception($"pin override: {g.PinnedCount}");
+    if(SkirtFit.WeightPins(palette,pts.Select(_=>new[]{new GarmentSkinning.Influence(0,1f)}).ToArray())!=null)throw new Exception("all-pinned split must fall back");
+    for(int k=0;k<30;k++)g.Step(dt,new ClothSettings{Body=false,Self=false},Vector3.Zero,Quaternion.Identity);
+    if(g.P.Any(p=>!float.IsFinite(p.LengthSquared())))throw new Exception("weight-pinned panel finite");
+    Console.WriteLine("PASS skirt-bone weight pins");
+}

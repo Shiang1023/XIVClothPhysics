@@ -155,6 +155,7 @@ public sealed class GarmentXpbd {
     public int SoftRecoveries {get;private set;}
     public float LastTargetJump {get;private set;}
     public GarmentFeel? Feel {get;set;}
+    public bool PinsFromOverride {get;private set;}
     public float Inverted {get;private set;}
     public int TetherClamps {get;private set;}
     int[] tetherSource=[];float[] tetherLength=[];float[] hingeWeight=[];
@@ -174,7 +175,9 @@ public sealed class GarmentXpbd {
     public float MaxStretchRatio {get;private set;}
     static bool Finite(Vector3 p)=>float.IsFinite(p.X)&&float.IsFinite(p.Y)&&float.IsFinite(p.Z);
     static (int,int) Key(int a,int b)=>(Math.Min(a,b),Math.Max(a,b));
-    public GarmentXpbd(Vector3[] points,int[] indices,bool[] movable,float anchorFraction,bool weld=true){
+    // pinOverride (per vertex, optional): true = hard pin. Replaces the height
+    // band, e.g. pins chosen from skin weights (vertices the skirt bones cannot move).
+    public GarmentXpbd(Vector3[] points,int[] indices,bool[] movable,float anchorFraction,bool weld=true,bool[]? pinOverride=null){
         if(points.Length<3||points.Length>MaxNodes||indices.Length<3||indices.Length%3!=0||indices.Length/3>MaxFaces||
            points.Length!=movable.Length||points.Any(p=>!Finite(p)||p.LengthSquared()>10000)||
            indices.Any(i=>i<0||i>=points.Length)||!float.IsFinite(anchorFraction)||anchorFraction<0||anchorFraction>.95f||
@@ -187,7 +190,13 @@ public sealed class GarmentXpbd {
         Rest=rest.ToArray();P=new Vector3[Rest.Length];V=new Vector3[Rest.Length];Prev=new Vector3[Rest.Length];W=new float[Rest.Length];
         var lo=points.Where((p,i)=>movable[i]).Min(p=>p.Y);var hi=points.Where((p,i)=>movable[i]).Max(p=>p.Y);
         if(hi-lo<.0001f)throw new ArgumentException("Selected garment has no vertical extent");
-        for(int i=0;i<Rest.Length;i++)W[i]=allowed[i]&&MeshClassification.Weight(Rest[i].Y,lo,hi,anchorFraction)>0?1:0;
+        if(pinOverride!=null){
+            if(pinOverride.Length!=points.Length)throw new ArgumentException("Pin override count mismatch");
+            var pinNode=new bool[Rest.Length];
+            for(int i=0;i<points.Length;i++)if(pinOverride[i])pinNode[VertexToNode[i]]=true;
+            for(int i=0;i<Rest.Length;i++)W[i]=allowed[i]&&!pinNode[i]?1:0;
+            PinsFromOverride=true;
+        }else for(int i=0;i<Rest.Length;i++)W[i]=allowed[i]&&MeshClassification.Weight(Rest[i].Y,lo,hi,anchorFraction)>0?1:0;
         var opposite=new Dictionary<(int,int),List<int>>();
         var faces=new HashSet<(int,int,int)>();
         var parent=Enumerable.Range(0,Rest.Length).ToArray();var used=new bool[Rest.Length];

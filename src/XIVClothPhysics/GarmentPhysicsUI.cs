@@ -182,7 +182,8 @@ public sealed partial class Plugin {
         ResetGarmentPreview();
         try{
             if(current.Role!=MeshRole.EquipmentCandidate&&current.Role!=MeshRole.Cloth)throw new ArgumentException("Only confirmed equipment-cloth candidates are supported");
-            garment=new GarmentXpbd(current.Points,current.Indices,current.VertexMask(),garmentAnchor,garmentWeld);
+            var weightPins=garmentWeightPins&&current.SkinWeights.Length==current.Points.Length?SkirtFit.WeightPins(current.SkinPalette,current.SkinWeights):null;
+            garment=new GarmentXpbd(current.Points,current.Indices,current.VertexMask(),garmentAnchor,garmentWeld,weightPins);
             garmentLo=current.Points[0];garmentHi=garmentLo;foreach(var v in current.Points){garmentLo=Vector3.Min(garmentLo,v);garmentHi=Vector3.Max(garmentHi,v);}
             garmentSource=current;garmentFaces=(bool[])current.SelectedFaces.Clone();
             PrepareBodySurface(current);

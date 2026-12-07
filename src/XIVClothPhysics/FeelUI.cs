@@ -4,7 +4,7 @@ namespace XIVClothPhysics;
 // 0.5.27: cloth-feel switches (advanced) and the short everyday panel.
 public sealed partial class Plugin {
     readonly GarmentFeel garmentFeel=new();
-    bool garmentSkinFirst=true,garmentAdvanced,bodyUntrap=true;
+    bool garmentSkinFirst=true,garmentAdvanced,bodyUntrap=true,garmentWeightPins=true;
 
     // Everyday controls. Everything else lives under "advanced settings".
     void DrawSimpleFeel(GarmentXpbd g){
@@ -31,6 +31,8 @@ public sealed partial class Plugin {
         if(garmentFeel.Tether)ImGui.SliderFloat(T("容許拉長比例","Allowed stretch"),ref garmentFeel.TetherSlack,1,1.5f,"%.2f");
         changed|=ImGui.Checkbox(T("10. 有實際體表時，關閉互相打架的舊碰撞層（側邊、三角面、固定點推開）","10. With actual skin, disable the conflicting legacy layers (side, triangle, pin relief)"),ref garmentSkinFirst);
         ImGui.Checkbox(T("11. 卡進身體（臀部、大腿）的布料自動拉回","11. Pull cloth trapped inside the body back out"),ref bodyUntrap);
+        if(ImGui.Checkbox(T("12. 依裙骨權重決定固定區（取代腰部高度 20%）","12. Choose pinned waist from skirt-bone weights (instead of top 20% height)"),ref garmentWeightPins)&&garmentSource!=null)InitGarment(garmentSource);
+        ImGui.TextWrapped(T($"固定區：{(g.PinsFromOverride?"依權重":"依高度")}，{g.PinnedCount}/{g.P.Length} 個節點（角色身上的黃線）",$"Pins: {(g.PinsFromOverride?"weights":"height")}, {g.PinnedCount}/{g.P.Length} nodes (yellow on the actor)"));
         garmentFeel.Sanitize();
         if(changed)RebaseGarmentExperiment();
         ImGui.TextWrapped($"Inverted {g.Inverted:F2} | tether clamps {g.TetherClamps} | untrapped {bodySurface?.Untrapped??0} | skin-first {(garmentSkinFirst&&BodyMeshWanted?"on":"off")}");

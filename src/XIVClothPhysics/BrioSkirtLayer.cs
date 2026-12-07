@@ -1,0 +1,101 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Reflection;
+using Dalamud.Game.ClientState.Objects.Types;
+
+namespace XIVClothPhysics;
+
+// Adapter for the public managed types of the Taiwan API13 Brio build.
+// Brio consumes model-space translation deltas in its own posing interval.
+internal sealed class BrioSkirtLayer : IDisposable {
+    readonly object gate=new();
+    readonly object skeletonService,manager,entityId;
+    readonly MethodInfo getEntity,getCapability,clone,getBonePose,apply;
+    readonly PropertyInfo poseInfo,identity;
+    readonly FieldInfo translation,actorObject;
+    readonly Type boneIdType;
+    readonly object slot,none,position,disabled,noMirror;
+    readonly EventInfo start,end;
+    readonly Delegate startHandler,endHandler;
+    readonly GarmentActorKey key;
+    readonly Func<bool> validActor;
+    readonly Dictionary<string,object> boneIds=new();
+    Dictionary<string,Vector3> offsets=new();
+    long updated;
+    object? capability,original,shadow;
+    bool disposed;
+    public string? Error {get;private set;}
+    public int Frames {get;private set;}
+
+    public BrioSkirtLayer(IGameObject actor,GarmentActorKey key,Func<bool> validActor){
+        this.key=key;this.validActor=validActor;
+        var asm=AppDomain.CurrentDomain.GetAssemblies().LastOrDefault(a=>a.GetName().Name=="Brio")
+            ??throw new InvalidOperationException("找不到已載入的 Brio");
+        Type TypeOf(string name)=>asm.GetType("Brio."+name,true)!;
+        object Service(Type type){
+            object?[] args=[null];
+            if(!(bool)TypeOf("Brio").GetMethod("TryGetService")!.MakeGenericMethod(type).Invoke(null,args)!||args[0]==null)
+                throw new InvalidOperationException("Brio service unavailable");
+            return args[0]!;
+        }
+        var serviceType=TypeOf("Game.Posing.SkeletonService");
+        skeletonService=Service(serviceType);
+        var managerType=TypeOf("Entities.EntityManager");
+        manager=Service(managerType);
+        entityId=Activator.CreateInstance(TypeOf("Entities.Core.EntityId"),actor)!;
+        getEntity=managerType.GetMethods().Single(m=>m.Name=="GetEntity"&&!m.IsGenericMethod&&m.GetParameters().Length==1);
+        var capType=TypeOf("Capabilities.Posing.SkeletonPosingCapability");
+        getCapability=TypeOf("Entities.Core.Entity").GetMethods().Single(m=>m.Name=="GetCapability"&&m.IsGenericMethod&&m.GetParameters().Length==0).MakeGenericMethod(capType);
+        actorObject=TypeOf("Entities.Actor.ActorEntity").GetField("GameObject")!;
+        poseInfo=capType.GetProperty("PoseInfo")!;
+        clone=poseInfo.PropertyType.GetMethod("Clone")!;
+        boneIdType=TypeOf("Game.Posing.BonePoseInfoId");
+        getBonePose=poseInfo.PropertyType.GetMethod("GetPoseInfo",[boneIdType])!;
+        apply=getBonePose.ReturnType.GetMethod("Apply")!;
+        var transform=TypeOf("Core.Transform");
+        identity=transform.GetProperty("Identity")!;
+        translation=transform.GetField("Position")!;
+        slot=Enum.Parse(TypeOf("Game.Posing.PoseInfoSlot"),"Character");
+        var components=TypeOf("Core.TransformComponents");
+        none=Enum.Parse(components,"None");position=Enum.Parse(components,"Position");
+        disabled=TypeOf("Game.Posing.BoneIKInfo").GetField("Disabled")!.GetValue(null)!;
+        noMirror=Enum.Parse(TypeOf("Game.Posing.PoseMirrorMode"),"None");
+        start=serviceType.GetEvent("SkeletonUpdateStart")!;end=serviceType.GetEvent("SkeletonUpdateEnd")!;
+        startHandler=Delegate.CreateDelegate(start.EventHandlerType!,this,nameof(Begin));
+        endHandler=Delegate.CreateDelegate(end.EventHandlerType!,this,nameof(Finish));
+        end.AddEventHandler(skeletonService,endHandler);
+        try{start.AddEventHandler(skeletonService,startHandler);}catch{end.RemoveEventHandler(skeletonService,endHandler);throw;}
+    }
+
+    public void Publish(Dictionary<string,Vector3> next){lock(gate){offsets=next;updated=Stopwatch.GetTimestamp();}}
+    void Restore(){
+        if(capability!=null&&ReferenceEquals(poseInfo.GetValue(capability),shadow))poseInfo.SetValue(capability,original);
+        capability=null;original=null;shadow=null;
+    }
+    void Begin(){
+        lock(gate)try{
+            Restore();
+            if(disposed||Error!=null||offsets.Count==0||Stopwatch.GetElapsedTime(updated).TotalSeconds>.2||!validActor())return;
+            var entity=getEntity.Invoke(manager,[entityId]);
+            if(entity==null||!actorObject.DeclaringType!.IsInstanceOfType(entity)||actorObject.GetValue(entity) is not IGameObject actor||
+               actor.Address!=key.Address||actor.ObjectIndex!=key.Index||actor.GameObjectId!=key.Id)return;
+            var cap=getCapability.Invoke(entity,null)!;
+            var previous=poseInfo.GetValue(cap)!;
+            var copy=clone.Invoke(previous,null)!;
+            foreach(var (name,delta) in offsets){
+                if(!boneIds.TryGetValue(name,out var id))boneIds[name]=id=Activator.CreateInstance(boneIdType,name,0,slot)!;
+                var bone=getBonePose.Invoke(copy,[id]);
+                var value=identity.GetValue(null)!;translation.SetValue(value,delta);
+                apply.Invoke(bone,[value,null,none,position,disabled,noMirror,true]);
+            }
+            capability=cap;original=previous;shadow=copy;
+            poseInfo.SetValue(cap,copy);Frames++;
+        }catch(Exception ex){Error=ex.GetBaseException().Message;}
+    }
+    void Finish(){lock(gate)try{Restore();}catch(Exception ex){Error=ex.GetBaseException().Message;}}
+    public void Dispose(){
+        lock(gate){disposed=true;Restore();}
+        start.RemoveEventHandler(skeletonService,startHandler);
+        end.RemoveEventHandler(skeletonService,endHandler);
+    }
+}

@@ -37,6 +37,7 @@ public sealed partial class Plugin {
                 }catch(Exception ex){CancelC1("Clip failed: "+ex.Message);}
             }
         }
+        DrawSkirtWrite(mesh,g,ready);
         DrawWorldCloth(mesh,g);
         DrawSnapshot(mesh,g,ready);
         DrawC2();

@@ -145,6 +145,7 @@ public sealed partial class Plugin {
         }
     }
     void ResetGarmentPreview(){
+        StopSkirtWrite();
         CancelC1("Clip cancelled: mesh reset");
         garmentLegLengths="No leg sample";ClearGarmentPose();
         garment=null;garmentSource=null;garmentFaces=[];garmentRun=false;garmentHaveRoot=false;garmentAccum=0;garmentTime=0;garmentMs=0;

@@ -74,7 +74,11 @@ public sealed class BodySurface {
     readonly Vector3[] vertexNormal;
     readonly bool[] faceActive;
     readonly int[] stamp;int stampId;
-    int[] cellStart=[],cellFaces=[];
+    int[] cellStart=[],cellVerts=[];
+    readonly int[] vertexFaceStart,vertexFaces;
+    readonly bool[] vertexActive;
+    readonly float halfMaxEdge;
+    readonly List<int> gathered=new(64);
     Vector3 gridMin;float cellSize=.04f;int nx,ny,nz;
     float searchRadius=.04f;
     int[] candidate=[];byte[] candidateCount=[];
@@ -109,7 +113,17 @@ public sealed class BodySurface {
             int a=Indices[3*f+e],b=Indices[3*f+(e+1)%3];
             if(edges[Key(a,b)]==1){boundaryFace[f]|=(byte)(1<<e);boundaryVertex[a]=boundaryVertex[b]=true;}
         }
-        vertexNormal=new Vector3[VertexCount];faceActive=new bool[FaceCount];stamp=new int[FaceCount];
+        vertexNormal=new Vector3[VertexCount];faceActive=new bool[FaceCount];stamp=new int[FaceCount];vertexActive=new bool[VertexCount];
+        vertexFaceStart=new int[VertexCount+1];
+        foreach(int v in Indices)vertexFaceStart[v+1]++;
+        for(int i=0;i<VertexCount;i++)vertexFaceStart[i+1]+=vertexFaceStart[i];
+        vertexFaces=new int[Indices.Length];var fillFaces=(int[])vertexFaceStart.Clone();
+        float maxEdge=0;
+        for(int f=0;f<FaceCount;f++)for(int e=0;e<3;e++){
+            int v=Indices[3*f+e];vertexFaces[fillFaces[v]++]=f;
+            maxEdge=Math.Max(maxEdge,Vector3.Distance(rest[v],rest[Indices[3*f+(e+1)%3]]));
+        }
+        halfMaxEdge=Math.Min(.05f,maxEdge*.5f);
         position=(Vector3[])rest.Clone();
         // Orientation vote: within each dominant-bone group, outward normals
         // point away from the group centroid (a limb segment is roughly a tube).
@@ -156,8 +170,12 @@ public sealed class BodySurface {
         }
         Ready=true;AccumulateNormals(positions,Flip);
         ActiveFaces=faceActive.Count(x=>x);
-        if(ActiveFaces==0){nx=ny=nz=0;cellStart=[];cellFaces=[];return;}
-        cellSize=Math.Max(.02f,2*radius);
+        Array.Clear(vertexActive);
+        for(int f=0;f<FaceCount;f++)if(faceActive[f]){vertexActive[Indices[3*f]]=vertexActive[Indices[3*f+1]]=vertexActive[Indices[3*f+2]]=true;}
+        if(ActiveFaces==0){nx=ny=nz=0;cellStart=[];cellVerts=[];return;}
+        // Vertex grid: each vertex lives in exactly one cell; faces are reached
+        // through the one-ring of the nearest vertices.
+        cellSize=Math.Max(.015f,radius);
         var extent=hi-lo;
         while(true){
             nx=(int)(extent.X/cellSize)+1;ny=(int)(extent.Y/cellSize)+1;nz=(int)(extent.Z/cellSize)+1;
@@ -166,25 +184,11 @@ public sealed class BodySurface {
         gridMin=lo;
         int cells=nx*ny*nz;
         if(cellStart.Length!=cells+1)cellStart=new int[cells+1];else Array.Clear(cellStart);
-        int total=0;
-        for(int pass=0;pass<2;pass++){
-            if(pass==1){
-                for(int i=0;i<cells;i++)cellStart[i+1]+=cellStart[i];
-                total=cellStart[cells];
-                if(cellFaces.Length<total)cellFaces=new int[total];
-            }
-            var fill=pass==1?(int[])cellStart.Clone():null;
-            for(int f=0;f<FaceCount;f++){
-                if(!faceActive[f])continue;
-                var pa=positions[Indices[3*f]];var pb=positions[Indices[3*f+1]];var pc=positions[Indices[3*f+2]];
-                Cell(Vector3.Min(pa,Vector3.Min(pb,pc)),out int x0,out int y0,out int z0);
-                Cell(Vector3.Max(pa,Vector3.Max(pb,pc)),out int x1,out int y1,out int z1);
-                for(int z=z0;z<=z1;z++)for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
-                    int id=(z*ny+y)*nx+x;
-                    if(pass==0)cellStart[id+1]++;else cellFaces[fill![id]++]=f;
-                }
-            }
-        }
+        for(int v=0;v<VertexCount;v++)if(vertexActive[v]){Cell(positions[v],out int x,out int y,out int z);cellStart[(z*ny+y)*nx+x+1]++;}
+        for(int c=0;c<cells;c++)cellStart[c+1]+=cellStart[c];
+        if(cellVerts.Length<cellStart[cells])cellVerts=new int[cellStart[cells]];
+        var fill=(int[])cellStart.Clone();
+        for(int v=0;v<VertexCount;v++)if(vertexActive[v]){Cell(positions[v],out int x,out int y,out int z);cellVerts[fill[(z*ny+y)*nx+x]++]=v;}
     }
     void Cell(Vector3 p,out int x,out int y,out int z){
         x=Math.Clamp((int)((p.X-gridMin.X)/cellSize),0,nx-1);
@@ -227,26 +231,41 @@ public sealed class BodySurface {
         // An open skin edge (waist cut, ankle) has no inside: never push across it.
         return !(OnBoundary(face,region)&&signed<0);
     }
-    // Closest-face query within radius; brute grid scan. Used by tests and diagnostics.
+    // Closest-face query within radius. Used by tests and diagnostics.
     public bool Query(Vector3 p,float radius,out int face,out float signed){
         face=-1;signed=0;float best=radius;
-        foreach(int f in Nearby(p,radius)){
+        Gather(p,radius);
+        foreach(int f in gathered){
             Evaluate(p,f,out _,out _,out float d,out float s);
             if(d<best){best=d;face=f;signed=s;}
         }
         return face>=0;
     }
-    IEnumerable<int> Nearby(Vector3 p,float radius){
-        if(ActiveFaces==0)yield break;
-        var lo=p-new Vector3(radius);var hi=p+new Vector3(radius);
-        if(hi.X<gridMin.X||hi.Y<gridMin.Y||hi.Z<gridMin.Z||lo.X>gridMin.X+nx*cellSize||lo.Y>gridMin.Y+ny*cellSize||lo.Z>gridMin.Z+nz*cellSize)yield break;
-        if(++stampId==int.MaxValue){Array.Clear(stamp);stampId=1;}
-        int id=stampId;
+    // Faces around the three nearest active skin vertices (one-rings).
+    void Gather(Vector3 p,float radius){
+        gathered.Clear();if(ActiveFaces==0)return;
+        float r=radius+halfMaxEdge,r2=r*r;
+        var lo=p-new Vector3(r);var hi=p+new Vector3(r);
+        if(hi.X<gridMin.X||hi.Y<gridMin.Y||hi.Z<gridMin.Z||lo.X>gridMin.X+nx*cellSize||lo.Y>gridMin.Y+ny*cellSize||lo.Z>gridMin.Z+nz*cellSize)return;
+        int v0=-1,v1=-1,v2=-1;float d0=r2,d1=r2,d2=r2;
         Cell(lo,out int x0,out int y0,out int z0);Cell(hi,out int x1,out int y1,out int z1);
-        for(int z=z0;z<=z1;z++)for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
-            int cell=(z*ny+y)*nx+x;
-            for(int k=cellStart[cell];k<cellStart[cell+1];k++){int f=cellFaces[k];if(stamp[f]==id)continue;stamp[f]=id;yield return f;}
+        for(int z=z0;z<=z1;z++)for(int y=y0;y<=y1;y++){
+            int row=(z*ny+y)*nx;
+            for(int k=cellStart[row+x0];k<cellStart[row+x1+1];k++){
+                int v=cellVerts[k];float d=Vector3.DistanceSquared(p,position[v]);
+                if(d>=d2)continue;
+                if(d<d0){v2=v1;d2=d1;v1=v0;d1=d0;v0=v;d0=d;}
+                else if(d<d1){v2=v1;d2=d1;v1=v;d1=d;}
+                else{v2=v;d2=d;}
+            }
         }
+        if(v0<0)return;
+        if(++stampId==int.MaxValue){Array.Clear(stamp);stampId=1;}
+        void Ring(int v){
+            if(v<0)return;
+            for(int k=vertexFaceStart[v];k<vertexFaceStart[v+1];k++){int f=vertexFaces[k];if(!faceActive[f]||stamp[f]==stampId)continue;stamp[f]=stampId;gathered.Add(f);}
+        }
+        Ring(v0);Ring(v1);Ring(v2);
     }
     // Once per solver step: up to four nearest faces within band+margin.
     // targets (optional, same space): the animated skin target of each
@@ -261,7 +280,8 @@ public sealed class BodySurface {
         Span<float> dist=stackalloc float[Candidates];
         for(int i=0;i<p.Length;i++){
             if(w[i]==0)continue;int n=0;
-            foreach(int f in Nearby(p[i],radius)){
+            Gather(p[i],radius);
+            foreach(int f in gathered){
                 int a=Indices[3*f],b=Indices[3*f+1],c=Indices[3*f+2];
                 float d=Vector3.Distance(p[i],ClosestPoint(p[i],position[a],position[b],position[c],out _,out _));
                 if(d>radius)continue;

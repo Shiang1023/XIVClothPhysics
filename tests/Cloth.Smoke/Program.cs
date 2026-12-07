@@ -928,3 +928,19 @@ foreach(bool reverse in new[]{false,true}){
     if(mid.Body==null||Vector3.Distance(mid.Body[0],new(0,.5f,0))>1e-5f||mid.BodyValid?[0]!=true)throw new Exception("timeline body blend");
 }
 Console.WriteLine("PASS body skin surface: orientation vote, signed band, open edges, panel contact, tolerant skinning, lower-body filter, radius fit, timeline");
+{
+    // Cost check at skin-mesh density: ~10k faces, 3k particles hugging the leg.
+    var dense=Tube((a,t)=>new(.08f*MathF.Cos(a),-.6f+.6f*t,.08f*MathF.Sin(a)),96,56,false);
+    var skin=new BodySurface(dense.Points,dense.Indices);
+    var rng=new Random(1);
+    var ps=Enumerable.Range(0,3000).Select(_=>{float a=(float)(rng.NextDouble()*2*Math.PI),rr=.07f+(float)rng.NextDouble()*.04f;return new Vector3(rr*MathF.Cos(a),-.55f+.5f*(float)rng.NextDouble(),rr*MathF.Sin(a));}).ToArray();
+    var ws=Enumerable.Repeat(1f,ps.Length).ToArray();
+    var watch=System.Diagnostics.Stopwatch.StartNew();
+    for(int step=0;step<10;step++){
+        skin.Update(dense.Points,null,.045f);skin.Detect(ps,ws,.03f);
+        for(int it=0;it<12;it++)skin.Project(ps,ws,null,.003f,.03f,.02f);
+    }
+    double ms=watch.Elapsed.TotalMilliseconds/10;
+    if(ps.Any(p=>new Vector2(p.X,p.Z).Length()<.08f+.0025f-1e-4f&&new Vector2(p.X,p.Z).Length()>.08f-.03f))throw new Exception("dense skin left particles inside");
+    Console.WriteLine($"PASS dense skin contact: {skin.FaceCount} faces, {ps.Length} particles, {ms:F2} ms per solver step (update+detect+12 iterations)");
+}

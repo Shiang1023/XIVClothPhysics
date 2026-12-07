@@ -143,6 +143,9 @@ public sealed class GarmentXpbd {
     public float MaxAnimatedEdgeRatio {get;private set;}=1;
     public float MaxGuideError {get;private set;}
     public int BodyContacts {get;private set;}
+    public int BodySurfaceContacts {get;private set;}
+    public int BodySurfaceResidual {get;private set;}
+    public float BodySurfaceDepth {get;private set;}
     public int SelfContacts {get;private set;}
     public float MaxBodyPenetration {get;private set;}
     Vector3 frameOrigin;
@@ -267,7 +270,7 @@ public sealed class GarmentXpbd {
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
-    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null,bool angularBend=false,float angularAnimation=0,GarmentShapeSettings? shape=null,GarmentAdaptiveSettings? adaptive=null,bool continuousContact=false){
+    public void Step(float dt,ClothSettings s,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules=null,float friction=.15f,float selfGap=.004f,GarmentStability? stability=null,Vector3[]? targets=null,GarmentAnimationGuide? guide=null,bool surfaceContact=false,float surfaceLimit=.02f,bool pinRelief=false,float pinReliefLimit=.015f,bool sideRecovery=false,float sideLimit=.02f,GarmentAirSettings? air=null,bool angularBend=false,float angularAnimation=0,GarmentShapeSettings? shape=null,GarmentAdaptiveSettings? adaptive=null,bool continuousContact=false,BodySurface? bodySurface=null,float bodyBand=.03f,float bodyLimit=.02f){
         ValidateTargets(targets);
         if(!float.IsFinite(dt)||dt<=0||dt>.05f||!Finite(o)||!float.IsFinite(q.LengthSquared())||MathF.Abs(q.LengthSquared()-1)>.01f)throw new ArgumentException("Invalid frame");
         s.Sanitize();stability?.Sanitize();guide?.Sanitize();shape?.Sanitize();
@@ -287,6 +290,9 @@ public sealed class GarmentXpbd {
         bool ccdActive=continuousContact&&s.Body&&capsules!=null&&capsules.Count>0;
         if(ccdActive)ccd.Begin(P,capsules!,s.Gap,Vector3.Distance(o,frameOrigin)>.18f||MathF.Abs(Quaternion.Dot(q,frameRotation))<.9238795f);
         else ccd.Clear();
+        bool meshActive=bodySurface!=null&&s.Body&&bodySurface.ActiveFaces>0;
+        if(meshActive&&(!float.IsFinite(bodyBand)||bodyBand<.005f||bodyBand>.08f||!float.IsFinite(bodyLimit)||bodyLimit<.002f||bodyLimit>.05f))throw new ArgumentException("Invalid body surface band or correction limit");
+        BodySurfaceContacts=BodySurfaceResidual=0;BodySurfaceDepth=0;
         bool sideActive=sideRecovery&&s.Body&&capsules!=null&&capsules.Count>0;
         if(sideActive)sideContacts.Begin(P,W,capsules!,dt,s.Gap,sideLimit);else sideContacts.Clear();
         RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
@@ -337,6 +343,7 @@ public sealed class GarmentXpbd {
             if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(targets?[i]??Rest[i],o,q),q,dt)*Influence(i);
         }
         if(ccdActive){ccd.Detect(P,W,capsules!,s.Gap);ccd.Project(P,contactNormals);}
+        if(meshActive)bodySurface!.Detect(P,W,bodyBand);
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
         bool useHinges=angularBend&&hinges.Count>0;
@@ -383,8 +390,11 @@ public sealed class GarmentXpbd {
                 var next=sideActive?sideContacts.Project(i,j,P[i],c,out hit):c.Project(P[i],s.Gap,out hit);
                 if(hit){contactNormals[i]+=next-P[i];P[i]=next;BodyContacts++;}
             }
+            // Actual skin last, so the visible surface wins over the capsule core.
+            if(meshActive)BodySurfaceContacts+=bodySurface!.Project(P,W,contactNormals,s.Gap,bodyBand,bodyLimit);
         }
         if(ccdActive)ccd.Inspect(P);
+        if(meshActive)(BodySurfaceResidual,BodySurfaceDepth)=bodySurface!.Residual(P,W,bodyBand);
         if(sideActive)sideContacts.End(P,W,capsules!);
         if(surfaceActive)SurfaceResidual=GarmentSurfaceContacts.Inspect(P,W,surfaceFaces,capsules!,s.Gap);
         MaxDisplacement=0;MaxStretchRatio=1;HemMaxOffset=0;float hemSquared=0,hemSpeedSquared=0,hemY=0;

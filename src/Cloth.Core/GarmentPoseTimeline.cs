@@ -13,7 +13,7 @@ public sealed class GarmentPoseTimeline {
                 Quaternion.Slerp(a.Rotation,b.Rotation,t),Vector3.Lerp(a.Scale,b.Scale,t)):null;
     }
     public sealed record Pose(double Time,Vector3 Origin,Quaternion Rotation,Quaternion Pelvis,
-        BodyCapsule[] Capsules,Vector3[] Nodes,Vector3[] Render,Vector3 PelvisTranslation=default,SceneFrame? Scene=null);
+        BodyCapsule[] Capsules,Vector3[] Nodes,Vector3[] Render,Vector3 PelvisTranslation=default,SceneFrame? Scene=null,Vector3[]? Body=null,bool[]? BodyValid=null);
     readonly List<Pose> samples=new();
     public int Count=>samples.Count;
     public double LatestTime=>samples.Count==0?double.NaN:samples[^1].Time;
@@ -26,10 +26,12 @@ public sealed class GarmentPoseTimeline {
         if(samples.Count>0){
             var last=samples[^1];
             if(pose.Time<last.Time||pose.Time-last.Time>.25||
-                last.Capsules.Length!=pose.Capsules.Length||last.Nodes.Length!=pose.Nodes.Length||last.Render.Length!=pose.Render.Length)Clear();
+                last.Capsules.Length!=pose.Capsules.Length||last.Nodes.Length!=pose.Nodes.Length||last.Render.Length!=pose.Render.Length||
+                (last.Body?.Length??-1)!=(pose.Body?.Length??-1))Clear();
             else if(pose.Time==last.Time)samples.RemoveAt(samples.Count-1);
         }
-        samples.Add(pose with{Capsules=(BodyCapsule[])pose.Capsules.Clone(),Nodes=(Vector3[])pose.Nodes.Clone(),Render=(Vector3[])pose.Render.Clone()});
+        samples.Add(pose with{Capsules=(BodyCapsule[])pose.Capsules.Clone(),Nodes=(Vector3[])pose.Nodes.Clone(),Render=(Vector3[])pose.Render.Clone(),
+            Body=(Vector3[]?)pose.Body?.Clone(),BodyValid=(bool[]?)pose.BodyValid?.Clone()});
         while(samples.Count>64)samples.RemoveAt(0);
     }
     public Pose Evaluate(double time){
@@ -63,6 +65,8 @@ public sealed class GarmentPoseTimeline {
         Interpolated++;
         return new(time,Vector3.Lerp(a.Origin,b.Origin,t),Quaternion.Slerp(a.Rotation,b.Rotation,t),
             Quaternion.Slerp(a.Pelvis,b.Pelvis,t),caps,Blend(a.Nodes,b.Nodes,t),Blend(a.Render,b.Render,t),
-            Vector3.Lerp(a.PelvisTranslation,b.PelvisTranslation,t),SceneFrame.Blend(a.Scene,b.Scene,t));
+            Vector3.Lerp(a.PelvisTranslation,b.PelvisTranslation,t),SceneFrame.Blend(a.Scene,b.Scene,t),
+            a.Body!=null&&b.Body!=null&&a.Body.Length==b.Body.Length?Blend(a.Body,b.Body,t):b.Body,
+            a.BodyValid!=null&&b.BodyValid!=null&&a.BodyValid.Length==b.BodyValid.Length?a.BodyValid.Zip(b.BodyValid,(x,y)=>x&&y).ToArray():b.BodyValid);
     }
 }

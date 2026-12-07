@@ -837,3 +837,86 @@ RenderSourceEvidence.Verdict(c2Actual,c2Found,true,255)!="File equal; live metad
 RenderSourceEvidence.Verdict(c2Actual,[],true,256)!="Loaded path not reported"||
 RenderSourceEvidence.Verdict("other",c2Found,true,256)!="Collection and loaded paths differ")throw new Exception("C2 evidence classification");
 Console.WriteLine("PASS C2 resource path association and conservative evidence verdict");
+
+// ---- P1: actual body skin surface collision ----
+(Vector3[] Points,int[] Indices) Tube(Func<float,float,Vector3> at,int around,int along,bool reverse){
+    var pts=new List<Vector3>();var idx=new List<int>();
+    for(int j=0;j<along;j++)for(int i=0;i<around;i++)pts.Add(at(2*MathF.PI*i/around,(float)j/(along-1)));
+    for(int j=0;j+1<along;j++)for(int i=0;i<around;i++){
+        int a=j*around+i,b=j*around+(i+1)%around,c=a+around,d=b+around;
+        if(reverse){idx.AddRange([a,c,b,b,c,d]);}else{idx.AddRange([a,b,c,b,d,c]);}
+    }
+    return (pts.ToArray(),idx.ToArray());
+}
+{
+    var cp=BodySurface.ClosestPoint(new(.2f,.2f,1),Vector3.Zero,Vector3.UnitX,Vector3.UnitY,out var bary,out int region);
+    if(region!=0||Vector3.Distance(cp,new(.2f,.2f,0))>1e-6f||MathF.Abs(bary.X-.6f)>1e-5f)throw new Exception("closest point interior");
+    BodySurface.ClosestPoint(new(2,-1,0),Vector3.Zero,Vector3.UnitX,Vector3.UnitY,out _,out region);
+    if(region!=2)throw new Exception("closest point vertex region");
+    BodySurface.ClosestPoint(new(.5f,-1,0),Vector3.Zero,Vector3.UnitX,Vector3.UnitY,out _,out region);
+    if(region!=4)throw new Exception("closest point edge region");
+}
+foreach(bool reverse in new[]{false,true}){
+    const float r=.08f;
+    var tube=Tube((a,t)=>new(r*MathF.Cos(a),-.4f+.4f*t,r*MathF.Sin(a)),32,12,reverse);
+    var surface=new BodySurface(tube.Points,tube.Indices);
+    if(surface.BoundaryEdges!=64)throw new Exception("tube boundary edges");
+    if(!surface.Query(new(.1f,-.2f,0),.04f,out _,out float outside)||MathF.Abs(outside-.02f)>.002f)throw new Exception($"outside sign (reverse {reverse}): {outside}");
+    if(!surface.Query(new(.07f,-.2f,0),.04f,out _,out float inside)||MathF.Abs(inside+.01f)>.002f)throw new Exception($"inside sign (reverse {reverse}): {inside}");
+    var particles=new[]{new Vector3(.07f,-.2f,0),new Vector3(0,-.2f,.02f),new Vector3(.12f,-.2f,0),new Vector3(.07f,.01f,0)};
+    var original=(Vector3[])particles.Clone();var weights=new[]{1f,1f,1f,1f};
+    surface.Detect(particles,weights,.03f);
+    for(int it=0;it<4;it++)surface.Project(particles,weights,null,.003f,.03f,.02f);
+    float radial=new Vector2(particles[0].X,particles[0].Z).Length();
+    if(radial<r+.0025f||radial>r+.0035f)throw new Exception($"shallow penetration not resolved: {radial}");
+    if(particles[1]!=original[1])throw new Exception("deep particle must be left to the capsule core");
+    if(particles[2]!=original[2])throw new Exception("outside particle moved");
+    if(particles[3]!=original[3])throw new Exception("open skin edge pushed a particle");
+    var fit=BodySurface.FitRadius(tube.Points,Enumerable.Range(0,tube.Points.Length),new BodyCapsule(new(0,-.4f,0),Vector3.Zero,.05f));
+    if(MathF.Abs(fit-r)>.002f)throw new Exception("fit radius");
+}
+{
+    // A hanging cloth panel starts 2 cm inside a horizontal leg; the skin
+    // collider must lift it out and keep it outside while it settles.
+    const int cols=13,rows=13;var pts=new List<Vector3>();var idx=new List<int>();
+    for(int j=0;j<rows;j++)for(int i=0;i<cols;i++)pts.Add(new(-.15f+.3f*i/(cols-1),-.3f*j/(rows-1),0));
+    for(int j=0;j+1<rows;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
+    var panel=new GarmentXpbd(pts.ToArray(),idx.ToArray(),Enumerable.Repeat(true,pts.Count).ToArray(),.1f);
+    const float r=.05f;var center=new Vector3(0,-.2f,.03f);
+    var leg=Tube((a,t)=>center+new Vector3(-.3f+.6f*t,r*MathF.Cos(a),r*MathF.Sin(a)),32,16,false);
+    var skin=new BodySurface(leg.Points,leg.Indices);
+    var settings=new ClothSettings{Body=true,Self=false,Iterations=10};
+    int Inside()=>panel.P.Where((p,i)=>panel.W[i]>0&&MathF.Abs(p.X)<.25f&&new Vector2(p.Y-center.Y,p.Z-center.Z).Length()<r-.004f).Count();
+    if(Inside()==0)throw new Exception("panel test must start penetrating");
+    for(int k=0;k<120;k++)panel.Step(dt,settings,Vector3.Zero,Quaternion.Identity,bodySurface:skin);
+    if(Inside()!=0||panel.BodySurfaceResidual!=0||panel.P.Any(p=>!float.IsFinite(p.LengthSquared())))
+        throw new Exception($"skin contact residual: inside {Inside()}, residual {panel.BodySurfaceResidual}, depth {panel.BodySurfaceDepth}");
+    var off=new ClothSettings{Body=false,Self=false,Iterations=10};
+    var control=new GarmentXpbd(pts.ToArray(),idx.ToArray(),Enumerable.Repeat(true,pts.Count).ToArray(),.1f);
+    for(int k=0;k<5;k++)control.Step(dt,off,Vector3.Zero,Quaternion.Identity,bodySurface:skin);
+    if(control.BodySurfaceContacts!=0)throw new Exception("body surface must follow the Body switch");
+}
+{
+    var reference=new[]{new GarmentSkinning.BonePose("j_kosi",-1,Vector3.Zero,Quaternion.Identity,Vector3.One),
+        new GarmentSkinning.BonePose("j_asi_a_l",0,new(.1f,0,0),Quaternion.Identity,Vector3.One)};
+    var current=new[]{reference[0] with{Position=new(0,1,0)},reference[1]};
+    var palette=new[]{"j_asi_a_l","iv_shiri_l","j_kosi"};
+    var w=new[]{new[]{new GarmentSkinning.Influence(0,.5f),new GarmentSkinning.Influence(1,.5f)},
+        new[]{new GarmentSkinning.Influence(1,1f)},new[]{new GarmentSkinning.Influence(2,1f)}};
+    var valid=new bool[3];
+    var skinned=GarmentSkinning.SkinTolerant([new(.1f,0,0),new(.2f,0,0),new(0,0,0)],w,palette,reference,current,valid,out int missing);
+    if(missing!=1||!valid[0]||valid[1]||!valid[2]||Vector3.Distance(skinned[0],new(.1f,1,0))>1e-5f||Vector3.Distance(skinned[2],new(0,1,0))>1e-5f)
+        throw new Exception("tolerant body skinning");
+    var merged=BodySurfaceSource.Merge([
+        ([Vector3.Zero,Vector3.UnitX,Vector3.UnitY],[0,1,2],[[new(0,1f)],[new(0,1f)],[new(0,1f)]],["j_asi_a_l"]),
+        ([Vector3.Zero,Vector3.UnitX,Vector3.UnitZ],[0,1,2],[[new(0,1f)],[new(0,1f)],[new(0,1f)]],["j_ude_a_l"])],"test");
+    var lower=merged.LowerBody();
+    if(merged.Palette.Length!=2||merged.Indices[3]!=3||lower.FaceCount!=1||lower.Points.Length!=3||lower.Points[2]!=Vector3.UnitY)throw new Exception("body source merge/lower body filter");
+    if(!BodySurfaceSource.IsLowerBodyBone("iv_shiri_l")||BodySurfaceSource.IsLowerBodyBone("iv_mune_l")||BodySurfaceSource.IsLowerBodyBone("j_ude_a_l"))throw new Exception("lower body bone names");
+    var timeline=new GarmentPoseTimeline();
+    timeline.Add(new(0,Vector3.Zero,Quaternion.Identity,Quaternion.Identity,[],[],[],Body:[Vector3.Zero],BodyValid:[true]));
+    timeline.Add(new(.1,Vector3.Zero,Quaternion.Identity,Quaternion.Identity,[],[],[],Body:[Vector3.UnitY],BodyValid:[true]));
+    var mid=timeline.Evaluate(.05);
+    if(mid.Body==null||Vector3.Distance(mid.Body[0],new(0,.5f,0))>1e-5f||mid.BodyValid?[0]!=true)throw new Exception("timeline body blend");
+}
+Console.WriteLine("PASS body skin surface: orientation vote, signed band, open edges, panel contact, tolerant skinning, lower-body filter, radius fit, timeline");

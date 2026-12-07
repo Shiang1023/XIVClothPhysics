@@ -96,6 +96,36 @@ public static class GarmentSkinning {
         }
         return output;
     }
+    // Body skin may weight bones the sampled base rig lacks (IVCS/extra bones).
+    // Missing influences are dropped and the rest renormalized; a vertex left
+    // with under half its weight is reported invalid instead of throwing.
+    public static Vector3[] SkinTolerant(Vector3[] points,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current,bool[] valid,out int missingBones){
+        if(points.Length!=weights.Length||valid.Length!=points.Length||reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin input mismatch");
+        var bind=BindModel(reference);
+        var names=new Dictionary<string,int>(StringComparer.Ordinal);
+        for(int i=0;i<reference.Length;i++){
+            if(reference[i].Name!=current[i].Name||reference[i].Parent!=current[i].Parent)throw new ArgumentException("Skin rig identity mismatch");
+            names.TryAdd(reference[i].Name,i);
+        }
+        var matrices=new Matrix4x4[palette.Length];var found=new bool[palette.Length];missingBones=0;
+        for(int k=0;k<palette.Length;k++){
+            if(!names.TryGetValue(palette[k],out int i)){missingBones++;continue;}
+            if(!Matrix4x4.Invert(bind[i],out var inverse))continue;
+            matrices[k]=inverse*Matrix(current[i],false);found[k]=true;
+        }
+        var output=new Vector3[points.Length];
+        for(int i=0;i<points.Length;i++){
+            float sum=0;var p=Vector3.Zero;
+            foreach(var w in weights[i]){
+                if(w.Bone<0||w.Bone>=palette.Length||!found[w.Bone]||!float.IsFinite(w.Weight)||w.Weight<=0)continue;
+                p+=Vector3.Transform(points[i],matrices[w.Bone])*w.Weight;sum+=w.Weight;
+            }
+            valid[i]=sum>=.5f;
+            output[i]=valid[i]?p/sum:points[i];
+            if(valid[i]&&(!Finite(output[i])||output[i].LengthSquared()>10000)){valid[i]=false;output[i]=points[i];}
+        }
+        return output;
+    }
     public static Vector3[] MergeParticles(Vector3[] vertices,int[] map,int count,out float maxSeam){
         if(vertices.Length!=map.Length||count<1||count>GarmentXpbd.MaxNodes)throw new ArgumentException("Skin particle map mismatch");
         var result=new Vector3[count];var n=new int[count];var first=new Vector3[count];maxSeam=0;

@@ -1083,3 +1083,20 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(MathF.Abs(real-skinned)>.01f)throw new Exception($"rest length must not shorten a skin-stretched panel: skinned {skinned}, rest {real}");
     Console.WriteLine($"PASS rest-length stretch keeps skin-stretched length ({skinned:F3} vs {real:F3} m)");
 }
+{
+    // 0.5.29: cloth trapped deeper than the contact band walks back out
+    // toward its (outside) animated target; authored-inside targets stay.
+    const float r=.08f;
+    var leg=Tube((a,t)=>new(r*MathF.Cos(a),-.4f+.4f*t,r*MathF.Sin(a)),32,12,false);
+    var skin=new BodySurface(leg.Points,leg.Indices);
+    var p=new[]{new Vector3(.02f,-.2f,0),new Vector3(0,-.2f,.02f)};var prev=(Vector3[])p.Clone();var w=new[]{1f,1f};
+    var targets=new[]{new Vector3(.1f,-.2f,0),new Vector3(0,-.2f,.03f)};// second target is itself inside (authored)
+    for(int step=0;step<12;step++){
+        skin.Detect(p,w,.03f,targets);skin.Untrap(p,prev,w,targets,.03f,.02f);skin.Detect(p,w,.03f,targets);
+        for(int it=0;it<6;it++)skin.Project(p,w,null,.003f,.03f,.02f);
+    }
+    if(new Vector2(p[0].X,p[0].Z).Length()<r)throw new Exception($"trapped particle not recovered: {p[0]}");
+    if(Vector3.Distance(p[1],new Vector3(0,-.2f,.02f))>1e-5f)throw new Exception("authored-inside particle must not be moved");
+    if(p[0]!=prev[0]&&Vector3.Distance(p[0]-prev[0],Vector3.Zero)>.03f)throw new Exception("untrap must not inject velocity");
+    Console.WriteLine("PASS trapped cloth walks back out of the skin");
+}

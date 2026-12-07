@@ -72,7 +72,7 @@ public sealed partial class Plugin {
         if(local==null||local.Length!=surface.VertexCount)return null;
         if(bodyWorld.Length!=local.Length)bodyWorld=new Vector3[local.Length];
         for(int k=0;k<local.Length;k++)bodyWorld[k]=Cloth.World(local[k],garmentOrigin,garmentRotation);
-        surface.InvertNormals=bodyInvertNormals;
+        surface.InvertNormals=bodyInvertNormals;surface.UntrapEnabled=bodyUntrap;
         surface.Update(bodyWorld,valid!=null&&valid.Length==local.Length?valid:null,Math.Clamp(bodyBand+.015f,.02f,.1f));
         return surface;
     }

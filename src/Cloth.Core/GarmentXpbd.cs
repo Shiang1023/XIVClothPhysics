@@ -403,6 +403,7 @@ public sealed class GarmentXpbd {
                 targetWorld=bodyTargets;
             }
             bodySurface!.Detect(P,W,bodyBand,targetWorld);
+            if(targetWorld!=null&&bodySurface.Untrap(P,Prev,W,targetWorld,bodyBand,.02f)>0)bodySurface.Detect(P,W,bodyBand,targetWorld);
         }
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);

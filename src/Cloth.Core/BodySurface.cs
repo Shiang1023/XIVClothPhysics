@@ -79,6 +79,10 @@ public sealed class BodySurface {
     readonly bool[] vertexActive;
     readonly float halfMaxEdge;
     readonly List<int> gathered=new(64);
+    // Coarse vertex grid (4 cm) for the deep "trapped inside" test.
+    int[] coarseStart=[],coarseVerts=[];int cx,cy,cz;const float CoarseCell=.04f;
+    public bool UntrapEnabled {get;set;}=true;
+    public int Untrapped {get;private set;}
     Vector3 gridMin;float cellSize=.04f;int nx,ny,nz;
     float searchRadius=.04f;
     int[] candidate=[];byte[] candidateCount=[];
@@ -198,6 +202,15 @@ public sealed class BodySurface {
         if(cellVerts.Length<cellStart[cells])cellVerts=new int[cellStart[cells]];
         var fill=(int[])cellStart.Clone();
         for(int v=0;v<VertexCount;v++)if(vertexActive[v]){Cell(positions[v],out int x,out int y,out int z);cellVerts[fill[(z*ny+y)*nx+x]++]=v;}
+        cx=(int)(extent.X/CoarseCell)+1;cy=(int)(extent.Y/CoarseCell)+1;cz=(int)(extent.Z/CoarseCell)+1;
+        if((long)cx*cy*cz>1<<20){coarseStart=[];return;}
+        int coarse=cx*cy*cz;
+        if(coarseStart.Length!=coarse+1)coarseStart=new int[coarse+1];else Array.Clear(coarseStart);
+        for(int v=0;v<VertexCount;v++)if(vertexActive[v])coarseStart[CoarseIndex(positions[v])+1]++;
+        for(int c=0;c<coarse;c++)coarseStart[c+1]+=coarseStart[c];
+        if(coarseVerts.Length<coarseStart[coarse])coarseVerts=new int[coarseStart[coarse]];
+        var cfill=(int[])coarseStart.Clone();
+        for(int v=0;v<VertexCount;v++)if(vertexActive[v])coarseVerts[cfill[CoarseIndex(positions[v])]++]=v;
     }
     void Cell(Vector3 p,out int x,out int y,out int z){
         x=Math.Clamp((int)((p.X-gridMin.X)/cellSize),0,nx-1);
@@ -281,6 +294,46 @@ public sealed class BodySurface {
     // particle. Where the garment as authored already sits inside the skin
     // (tight waistbands, modelled clipping) that depth is tolerated, so the
     // collider only removes penetration added by the simulation.
+    int CoarseIndex(Vector3 p){
+        int x=Math.Clamp((int)((p.X-gridMin.X)/CoarseCell),0,cx-1),y=Math.Clamp((int)((p.Y-gridMin.Y)/CoarseCell),0,cy-1),z=Math.Clamp((int)((p.Z-gridMin.Z)/CoarseCell),0,cz-1);
+        return (z*cy+y)*cx+x;
+    }
+    int NearestVertex(Vector3 p,float radius){
+        if(coarseStart.Length==0)return -1;
+        var lo=p-new Vector3(radius);var hi=p+new Vector3(radius);
+        if(hi.X<gridMin.X||hi.Y<gridMin.Y||hi.Z<gridMin.Z||lo.X>gridMin.X+cx*CoarseCell||lo.Y>gridMin.Y+cy*CoarseCell||lo.Z>gridMin.Z+cz*CoarseCell)return -1;
+        int x0=Math.Clamp((int)((lo.X-gridMin.X)/CoarseCell),0,cx-1),x1=Math.Clamp((int)((hi.X-gridMin.X)/CoarseCell),0,cx-1);
+        int y0=Math.Clamp((int)((lo.Y-gridMin.Y)/CoarseCell),0,cy-1),y1=Math.Clamp((int)((hi.Y-gridMin.Y)/CoarseCell),0,cy-1);
+        int z0=Math.Clamp((int)((lo.Z-gridMin.Z)/CoarseCell),0,cz-1),z1=Math.Clamp((int)((hi.Z-gridMin.Z)/CoarseCell),0,cz-1);
+        int best=-1;float bestD=radius*radius;
+        for(int z=z0;z<=z1;z++)for(int y=y0;y<=y1;y++){
+            int row=(z*cy+y)*cx;
+            for(int k=coarseStart[row+x0];k<coarseStart[row+x1+1];k++){int v=coarseVerts[k];float d=Vector3.DistanceSquared(p,position[v]);if(d<bestD){bestD=d;best=v;}}
+        }
+        return best;
+    }
+    // Cloth that got deeper than the contact band (e.g. into the hips during a
+    // pose jump) is invisible to Project and stays inside for good. Such a
+    // particle is detected with the nearest skin vertex's normal; if its own
+    // animated target is on the outside of that surface, it is walked back
+    // toward the target by at most `step` per solver step. Prev moves with it
+    // so the recovery adds no velocity. Run after Detect.
+    public int Untrap(Vector3[] p,Vector3[] prev,float[] w,Vector3[] targets,float band,float step,float radius=.1f){
+        Untrapped=0;
+        if(!UntrapEnabled||targets.Length!=p.Length||prev.Length!=p.Length||candidateCount.Length!=p.Length)return 0;
+        for(int i=0;i<p.Length;i++){
+            if(w[i]==0||candidateCount[i]>0)continue;
+            var offset=targets[i]-p[i];float gap=offset.Length();
+            if(gap<=band)continue;
+            int v=NearestVertex(p[i],radius);if(v<0||vertexNormal[v]==Vector3.Zero||boundaryVertex[v])continue;
+            var n=vertexNormal[v];
+            if(Vector3.Dot(p[i]-position[v],n)>=-band*.5f)continue;   // not inside
+            if(Vector3.Dot(targets[i]-position[v],n)<-.005f)continue;  // target itself inside: authored
+            var move=offset*(Math.Min(step,gap)/gap);
+            p[i]+=move;prev[i]+=move;Untrapped++;
+        }
+        return Untrapped;
+    }
     public void Detect(Vector3[] p,float[] w,float band,Vector3[]? targets=null){
         if(targets!=null&&targets.Length!=p.Length)throw new ArgumentException("Body target count mismatch");
         if(candidate.Length!=p.Length*Candidates){candidate=new int[p.Length*Candidates];candidateCount=new byte[p.Length];targetSigned=new float[p.Length];}

@@ -4,7 +4,7 @@ namespace XIVClothPhysics;
 // 0.5.27: cloth-feel switches (advanced) and the short everyday panel.
 public sealed partial class Plugin {
     readonly GarmentFeel garmentFeel=new();
-    bool garmentSkinFirst=true,garmentAdvanced;
+    bool garmentSkinFirst=true,garmentAdvanced,bodyUntrap=true;
 
     // Everyday controls. Everything else lives under "advanced settings".
     void DrawSimpleFeel(GarmentXpbd g){
@@ -30,8 +30,9 @@ public sealed partial class Plugin {
         changed|=ImGui.Checkbox(T("9. 限制布料離腰部的最遠距離（防止被拉長）","9. Tether fabric to the waist (no over-stretch)"),ref garmentFeel.Tether);
         if(garmentFeel.Tether)ImGui.SliderFloat(T("容許拉長比例","Allowed stretch"),ref garmentFeel.TetherSlack,1,1.5f,"%.2f");
         changed|=ImGui.Checkbox(T("10. 有實際體表時，關閉互相打架的舊碰撞層（側邊、三角面、固定點推開）","10. With actual skin, disable the conflicting legacy layers (side, triangle, pin relief)"),ref garmentSkinFirst);
+        ImGui.Checkbox(T("11. 卡進身體（臀部、大腿）的布料自動拉回","11. Pull cloth trapped inside the body back out"),ref bodyUntrap);
         garmentFeel.Sanitize();
         if(changed)RebaseGarmentExperiment();
-        ImGui.TextWrapped($"Inverted {g.Inverted:F2} | tether clamps {g.TetherClamps} | skin-first {(garmentSkinFirst&&BodyMeshWanted?"on":"off")}");
+        ImGui.TextWrapped($"Inverted {g.Inverted:F2} | tether clamps {g.TetherClamps} | untrapped {bodySurface?.Untrapped??0} | skin-first {(garmentSkinFirst&&BodyMeshWanted?"on":"off")}");
     }
 }

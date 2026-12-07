@@ -1063,3 +1063,23 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(all.P.Any(v=>!float.IsFinite(v.LengthSquared())))throw new Exception("feel options finite");
     Console.WriteLine($"PASS cloth feel: tether sag {loose:F3}->{tethered:F3} m, compression width {rigid:F3}->{soft:F3} m, inverted hem {held:F3}->{released:F3} m");
 }
+{
+    // 0.5.28: rest-length stretch never makes an edge shorter than the skinned
+    // edge (that pulled the cloth taut through the leg in folded poses).
+    const int cols=7,rows=9;var pts=new List<Vector3>();var idx=new List<int>();
+    for(int j=0;j<rows;j++)for(int i=0;i<cols;i++)pts.Add(new(-.06f+.12f*i/(cols-1),-.24f*j/(rows-1),0));
+    for(int j=0;j+1<rows;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
+    float Hem(bool restLength){
+        var p=new GarmentXpbd(pts.ToArray(),idx.ToArray(),Enumerable.Repeat(true,pts.Count).ToArray(),.1f);
+        p.Feel=new GarmentFeel{GravityAwareGuide=false,RestLengthStretch=restLength,CompressionSoft=false,RemapBend=false,Tether=false};
+        var stretched=p.Rest.Select(v=>new Vector3(v.X,v.Y*1.3f,v.Z)).ToArray();// skin stretches the panel 30% downward
+        var guide=new GarmentAnimationGuide{Regional=true,PosedLengths=true,Follow=0,NearAnchor=0,Hem=0};
+        var s=new ClothSettings{Body=false,Self=false,Gravity=0,Stretch=.95f,Iterations=8};
+        p.Reset(Vector3.Zero,Quaternion.Identity,stretched);
+        for(int k=0;k<120;k++)p.Step(dt,s,Vector3.Zero,Quaternion.Identity,targets:stretched,guide:guide);
+        return p.P.Where((v,i)=>p.W[i]>0).Min(v=>v.Y);
+    }
+    float skinned=Hem(false),real=Hem(true);
+    if(MathF.Abs(real-skinned)>.01f)throw new Exception($"rest length must not shorten a skin-stretched panel: skinned {skinned}, rest {real}");
+    Console.WriteLine($"PASS rest-length stretch keeps skin-stretched length ({skinned:F3} vs {real:F3} m)");
+}

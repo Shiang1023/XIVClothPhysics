@@ -433,9 +433,13 @@ public sealed class GarmentXpbd {
         if(guided){
             stretchLengths=stretch.Select(c=>Metric(c,false)).ToArray();
             if(feel!=null&&feel.RestLengthStretch)for(int j=0;j<stretch.Count;j++){
-                // Real fabric length away from the waist band; skinned length only near the pins.
+                // Away from the waist band the fabric does not shrink with the
+                // skin (so it wrinkles), but where the skinning stretches it
+                // over a leg the longer skinned length is kept: forcing the
+                // real length there pulls the cloth taut through the thigh.
                 float t=GarmentFeel.Smooth(.15f,.4f,(AnchorDistance[stretch[j].A]+AnchorDistance[stretch[j].B])*.5f);
-                stretchLengths[j]+=(stretch[j].L-stretchLengths[j])*t;
+                float target=Math.Max(stretch[j].L,stretchLengths[j]);
+                stretchLengths[j]+=(target-stretchLengths[j])*t;
             }
             if(areaActive&&adaptive!=null&&adaptive.CoordinateMetrics)metricCoordinator.Apply(stretchLengths,shape!.MinAreaRatio,shape.MaxAreaRatio,adaptive.MetricStrength);
             if(!useHinges)bendLengths=bend.Select(c=>Metric(c,true)).ToArray();

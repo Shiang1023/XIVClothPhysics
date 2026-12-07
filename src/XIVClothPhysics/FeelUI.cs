@@ -24,7 +24,7 @@ public sealed partial class Plugin {
         bool changed=false;
         changed|=ImGui.Checkbox(T("5. 倒立／躺下時放開裙擺讓它自然下垂","5. Release the hem to gravity when upside down or lying"),ref garmentFeel.GravityAwareGuide);
         if(garmentFeel.GravityAwareGuide)ImGui.SliderFloat(T("倒立時裙擺保留的動畫跟隨","Hem follow kept when inverted"),ref garmentFeel.InvertedHemFollow,0,1,"%.2f");
-        changed|=ImGui.Checkbox(T("6. 遠離腰部的布料使用實際布長（不跟著蒙皮伸縮）","6. Real fabric length away from the waist (no rubbery skin stretch)"),ref garmentFeel.RestLengthStretch);
+        changed|=ImGui.Checkbox(T("6. 遠離腰部的布料不跟著蒙皮縮短（被撐開時仍可伸長）","6. Fabric away from the waist does not shrink with the skin (may still lengthen)"),ref garmentFeel.RestLengthStretch);
         changed|=ImGui.Checkbox(T("7. 壓縮時變軟，讓布起皺","7. Soft under compression so the fabric wrinkles"),ref garmentFeel.CompressionSoft);
         changed|=ImGui.Checkbox(T("8. 挺度滑桿使用有效範圍","8. Stiffness slider uses a useful range"),ref garmentFeel.RemapBend);
         changed|=ImGui.Checkbox(T("9. 限制布料離腰部的最遠距離（防止被拉長）","9. Tether fabric to the waist (no over-stretch)"),ref garmentFeel.Tether);

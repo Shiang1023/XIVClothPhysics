@@ -8,9 +8,9 @@ public sealed class GarmentFeel {
     // is upside down (handstand) or lying, so the skirt can fall.
     public bool GravityAwareGuide=true;
     public float InvertedHemFollow=.15f;
-    // Away from the waist, stretch uses the fabric's real length instead of
-    // the skinned (deformed) length, so the skirt does not stretch/shrink
-    // like rubber with the legs.
+    // Away from the waist the fabric never gets shorter than its real length
+    // (no rubbery shrinking, so it wrinkles); it may still lengthen where the
+    // skinning stretches it over a leg (0.5.28: avoids taut cut-through).
     public bool RestLengthStretch=true;
     // Cloth resists stretching but gives way when squashed, so it wrinkles.
     public bool CompressionSoft=true;

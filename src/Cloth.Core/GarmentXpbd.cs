@@ -154,6 +154,10 @@ public sealed class GarmentXpbd {
     public int TargetJumps {get;private set;}
     public int SoftRecoveries {get;private set;}
     public float LastTargetJump {get;private set;}
+    public GarmentFeel? Feel {get;set;}
+    public float Inverted {get;private set;}
+    public int TetherClamps {get;private set;}
+    int[] tetherSource=[];float[] tetherLength=[];float[] hingeWeight=[];
     public int BodySurfaceContacts {get;private set;}
     public int BodySurfaceResidual {get;private set;}
     public float BodySurfaceDepth {get;private set;}
@@ -250,7 +254,24 @@ public sealed class GarmentXpbd {
         ccd=new GarmentCcd(P.Length);
         contacts=new GarmentContacts(opposite.Keys.Concat(bends));contactNormals=new Vector3[P.Length];
         contactWeight=new float[P.Length];requestedWeight=new float[P.Length];spreadWeight=new float[P.Length];
+        BuildTethers(diagnosticEdges);
+        hingeWeight=hinges.Select(h=>{
+            float e2=Vector3.DistanceSquared(Rest[h.A],Rest[h.B]);
+            float area=(Vector3.Cross(Rest[h.B]-Rest[h.A],Rest[h.C]-Rest[h.A]).Length()+Vector3.Cross(Rest[h.B]-Rest[h.A],Rest[h.D]-Rest[h.A]).Length())*.5f;
+            return e2>1e-12f?Math.Clamp(area/e2/.866f,.1f,10f):1f;}).ToArray();
         Reset(Vector3.Zero,Quaternion.Identity);
+    }
+    // Nearest pin along the fabric and the path length to it (raw metres).
+    void BuildTethers((int A,int B,float Length)[] edges){
+        var graph=Enumerable.Range(0,Rest.Length).Select(_=>new List<(int,float)>()).ToArray();
+        foreach(var e in edges){graph[e.A].Add((e.B,e.Length));graph[e.B].Add((e.A,e.Length));}
+        tetherLength=Enumerable.Repeat(float.PositiveInfinity,Rest.Length).ToArray();tetherSource=Enumerable.Repeat(-1,Rest.Length).ToArray();
+        var q=new PriorityQueue<int,float>();
+        for(int i=0;i<Rest.Length;i++)if(W[i]==0){tetherLength[i]=0;tetherSource[i]=i;q.Enqueue(i,0);}
+        while(q.TryDequeue(out int i,out float d)){
+            if(d>tetherLength[i])continue;
+            foreach(var (j,len) in graph[i]){float n=d+len;if(n<tetherLength[j]){tetherLength[j]=n;tetherSource[j]=tetherSource[i];q.Enqueue(j,n);}}
+        }
     }
     // RMS spread about hem centroid, projected perpendicular to the pelvis up
     // axis. A spread proxy only, not circumference, volume or fold quality.
@@ -277,8 +298,9 @@ public sealed class GarmentXpbd {
         RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
     }
     void ValidateTargets(Vector3[]? targets){if(targets!=null&&(targets.Length!=Rest.Length||targets.Any(p=>!Finite(p)||p.LengthSquared()>10000)))throw new ArgumentException("Invalid skin targets");}
-    void Solve(Cloth.Constraint c,float alpha,float length){
+    void Solve(Cloth.Constraint c,float alpha,float length,float compressionAlpha=-1){
         float wa=W[c.A],wb=W[c.B];var delta=P[c.A]-P[c.B];float d=delta.Length();if(d<1e-9f)return;
+        if(compressionAlpha>=0&&d<length)alpha=compressionAlpha;
         float dl=(-(d-length)-alpha*c.Lambda)/(wa+wb+alpha);c.Lambda+=dl;var correction=delta*(dl/d);
         P[c.A]+=wa*correction;P[c.B]-=wb*correction;
     }
@@ -290,7 +312,10 @@ public sealed class GarmentXpbd {
         adaptive?.Sanitize();
         adaptiveState.Update((o-frameOrigin)/dt,MathF.Abs(Quaternion.Dot(q,frameRotation))<.9238795f,dt,guided?adaptive:null);
         metricCoordinator.Clear();
-        float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i])*contactWeight[i]*adaptiveState.Influence(AnchorDistance[i]):1;
+        var feel=Feel;feel?.Sanitize();
+        Inverted=feel!=null&&feel.GravityAwareGuide?GarmentFeel.Inversion(q):0;
+        float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i])*contactWeight[i]*adaptiveState.Influence(AnchorDistance[i])*
+            (Inverted>0?1-Inverted*(1-feel!.InvertedHemFollow)*GarmentFeel.Smooth(.1f,.6f,AnchorDistance[i]):1):1;
         float Metric(Cloth.Constraint c,bool bending){float l=guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),bending);return guide.Metric(l,c.L,(AnchorDistance[c.A]+AnchorDistance[c.B])*.5f,bending);}
         if(!float.IsFinite(friction)||friction<0||friction>1)throw new ArgumentException("Invalid friction");
         if(capsules!=null&&(capsules.Count>12||capsules.Any(c=>!Finite(c.A)||!Finite(c.B)||!float.IsFinite(c.Radius)||c.Radius<.005f||c.Radius>.3f)))throw new ArgumentException("Invalid collision capsule");
@@ -381,10 +406,14 @@ public sealed class GarmentXpbd {
         }
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
+        bool remap=feel!=null&&feel.RemapBend;
+        if(remap)aB=GarmentFeel.BendCompliance(s.Bend)/(dt*dt);
+        float aC=feel!=null&&feel.CompressionSoft?Math.Max(aS,feel.CompressionCompliance/(dt*dt)):aS;
+        bool tetherActive=feel!=null&&feel.Tether&&tetherSource.Length==P.Length;TetherClamps=0;
         bool useHinges=angularBend&&hinges.Count>0;
         angularAnimation=float.IsFinite(angularAnimation)?Math.Clamp(angularAnimation,0,1):0;
         // Separate angular compliance: not directly equivalent to legacy distance stiffness.
-        float aH=(1-s.Bend)*.015f/(dt*dt);
+        float aH=remap?GarmentFeel.BendCompliance(s.Bend)*1000f/(dt*dt):(1-s.Bend)*.015f/(dt*dt);
         bool areaActive=shape!=null&&shape.AreaEnabled&&shape.AreaStiffness>0;
         float aArea=areaActive?(1-shape!.AreaStiffness)*.000002f/(dt*dt):0;
         AreaBelow=AreaAbove=AreaInvalid=ReinforcedHinges=0;AreaMinRatio=AreaMaxRatio=1;
@@ -403,6 +432,11 @@ public sealed class GarmentXpbd {
         float[]? stretchLengths=null,bendLengths=null;
         if(guided){
             stretchLengths=stretch.Select(c=>Metric(c,false)).ToArray();
+            if(feel!=null&&feel.RestLengthStretch)for(int j=0;j<stretch.Count;j++){
+                // Real fabric length away from the waist band; skinned length only near the pins.
+                float t=GarmentFeel.Smooth(.15f,.4f,(AnchorDistance[stretch[j].A]+AnchorDistance[stretch[j].B])*.5f);
+                stretchLengths[j]+=(stretch[j].L-stretchLengths[j])*t;
+            }
             if(areaActive&&adaptive!=null&&adaptive.CoordinateMetrics)metricCoordinator.Apply(stretchLengths,shape!.MinAreaRatio,shape.MaxAreaRatio,adaptive.MetricStrength);
             if(!useHinges)bendLengths=bend.Select(c=>Metric(c,true)).ToArray();
         }
@@ -410,10 +444,18 @@ public sealed class GarmentXpbd {
         for(int it=0;it<s.Iterations;it++){
             if(guided)for(int i=0;i<P.Length;i++)if(W[i]>0)
                 P[i]+=guide!.Correction(P[i],Cloth.World(targets![i],o,q),dt,s.Iterations,Influence(i));
-            for(int j=0;j<stretch.Count;j++)Solve(stretch[j],aS,stretchLengths?[j]??stretch[j].L);
+            for(int j=0;j<stretch.Count;j++)Solve(stretch[j],aS,stretchLengths?[j]??stretch[j].L,aC);
+            if(tetherActive)for(int i=0;i<P.Length;i++){
+                int src=tetherSource[i];if(W[i]==0||src<0||!float.IsFinite(tetherLength[i]))continue;
+                float limit=tetherLength[i]*Feel!.TetherSlack;
+                if(targets!=null)limit=Math.Max(limit,Vector3.Distance(targets[i],targets[src])*1.05f);
+                var d=P[i]-P[src];float len=d.Length();
+                if(len>limit&&len>1e-9f){P[i]=P[src]+d*(limit/len);TetherClamps++;}
+            }
             if(areaActive)foreach(var area in areas)area.Solve(P,W,shape!.MinAreaRatio,shape.MaxAreaRatio,aArea,.003f);
-            if(useHinges){if(s.Bend>0)foreach(var hinge in hinges){
+            if(useHinges){int hingeIndex=0;if(s.Bend>0)foreach(var hinge in hinges){
                 float alpha=shape==null?aH:aH/(1+shape.CreaseBoost*GarmentShapeSettings.CreaseWeight(hinge.RestAngle));
+                if(remap)alpha*=hingeWeight[hingeIndex++];
                 hinge.Solve(P,W,alpha,.005f);
             }}
             else for(int j=0;j<bend.Count;j++)Solve(bend[j],aB,bendLengths?[j]??bend[j].L);

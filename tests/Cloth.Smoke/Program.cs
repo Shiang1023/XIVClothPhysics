@@ -1013,3 +1013,44 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(uncapped>1f)||!(capped<uncapped*.5f))throw new Exception($"depenetration cap: uncapped {uncapped}, capped {capped}");
     Console.WriteLine($"PASS stability options: teleport follow, in-place recovery, depenetration cap ({uncapped:F2} -> {capped:F2} m/s)");
 }
+{
+    // 0.5.27 cloth feel options.
+    if(GarmentFeel.Inversion(Quaternion.Identity)!=0||MathF.Abs(GarmentFeel.Inversion(Quaternion.CreateFromAxisAngle(Vector3.UnitZ,MathF.PI))-1)>1e-5f)throw new Exception("inversion factor");
+    if(!(GarmentFeel.BendCompliance(1)<GarmentFeel.BendCompliance(.5f)&&GarmentFeel.BendCompliance(.5f)<GarmentFeel.BendCompliance(0)))throw new Exception("bend remap monotonic");
+    const int cols=9,rows=13;var pts=new List<Vector3>();var idx=new List<int>();
+    for(int j=0;j<rows;j++)for(int i=0;i<cols;i++)pts.Add(new(-.1f+.2f*i/(cols-1),-.3f*j/(rows-1),0));
+    for(int j=0;j+1<rows;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
+    GarmentXpbd Panel(GarmentFeel? feel){var p=new GarmentXpbd(pts.ToArray(),idx.ToArray(),Enumerable.Repeat(true,pts.Count).ToArray(),.08f);p.Feel=feel;return p;}
+    GarmentFeel Only(Action<GarmentFeel> set){var f=new GarmentFeel{GravityAwareGuide=false,RestLengthStretch=false,CompressionSoft=false,RemapBend=false,Tether=false};set(f);return f;}
+    // Tether: heavy, stretchy cloth may not hang far past its fabric length.
+    var heavy=new ClothSettings{Body=false,Self=false,Gravity=60,Stretch=.2f,Iterations=4};
+    float Sag(GarmentFeel? feel){var p=Panel(feel);for(int k=0;k<240;k++)p.Step(dt,heavy,Vector3.Zero,Quaternion.Identity);return -p.P.Min(v=>v.Y);}
+    float loose=Sag(null),tethered=Sag(Only(f=>f.Tether=true));
+    if(!(tethered<.3f*1.1f+.01f)||!(loose>tethered+.01f))throw new Exception($"tether: loose {loose}, tethered {tethered}");
+    // Compression: a squashed panel stays wrinkled-narrow instead of springing back.
+    var calm=new ClothSettings{Body=false,Self=false,Gravity=0,Stretch=.95f,Bend=0,Iterations=8};
+    float Width(GarmentFeel? feel){
+        var p=Panel(feel);for(int i=0;i<p.P.Length;i++)if(p.W[i]>0)p.P[i]=p.Prev[i]=new(p.P[i].X*.6f,p.P[i].Y,p.P[i].Z);
+        p.Step(dt,calm,Vector3.Zero,Quaternion.Identity);
+        var bottom=p.P.Where(v=>v.Y<-.29f).ToArray();return bottom.Max(v=>v.X)-bottom.Min(v=>v.X);
+    }
+    float rigid=Width(null),soft=Width(Only(f=>f.CompressionSoft=true));
+    if(!(soft<rigid-.01f))throw new Exception($"compression soft: rigid {rigid}, soft {soft}");
+    // Gravity-aware guide: upside down, the hem is released and falls further.
+    var inverted=Quaternion.CreateFromAxisAngle(Vector3.UnitZ,MathF.PI);
+    var guideSettings=new ClothSettings{Body=false,Self=false,Gravity=9.8f,Stretch=.95f,Bend=.8f,Iterations=8,Damping=5};
+    float HemY(GarmentFeel? feel){
+        var p=Panel(feel);var targets=(Vector3[])p.Rest.Clone();
+        var guide=new GarmentAnimationGuide{Regional=true,Follow=.35f,NearAnchor=1,Hem=.1f,SoftDistance=.2f};
+        p.Reset(Vector3.Zero,inverted,targets);
+        for(int k=0;k<240;k++)p.Step(dt,guideSettings,Vector3.Zero,inverted,targets:targets,guide:guide);
+        return p.P.Where((v,i)=>p.W[i]>0&&p.AnchorDistance[i]>.9f).Average(v=>v.Y);
+    }
+    float held=HemY(null),released=HemY(Only(f=>f.GravityAwareGuide=true));
+    if(!(released<held-.02f))throw new Exception($"gravity-aware guide: held {held}, released {released}");
+    // All options together stay finite and pinned at the waist.
+    var all=Panel(new GarmentFeel());var t2=(Vector3[])all.Rest.Clone();var g2=new GarmentAnimationGuide{Regional=true,PosedLengths=true,Follow=.35f};
+    for(int k=0;k<120;k++)all.Step(dt,guideSettings,Vector3.Zero,Quaternion.Identity,targets:t2,guide:g2,angularBend:k>60);
+    if(all.P.Any(v=>!float.IsFinite(v.LengthSquared())))throw new Exception("feel options finite");
+    Console.WriteLine($"PASS cloth feel: tether sag {loose:F3}->{tethered:F3} m, compression width {rigid:F3}->{soft:F3} m, inverted hem {held:F3}->{released:F3} m");
+}

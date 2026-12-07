@@ -175,7 +175,7 @@ public sealed class BodySurface {
         if(ActiveFaces==0){nx=ny=nz=0;cellStart=[];cellVerts=[];return;}
         // Vertex grid: each vertex lives in exactly one cell; faces are reached
         // through the one-ring of the nearest vertices.
-        cellSize=Math.Max(.015f,radius);
+        cellSize=Math.Max(.01f,radius/3);
         var extent=hi-lo;
         while(true){
             nx=(int)(extent.X/cellSize)+1;ny=(int)(extent.Y/cellSize)+1;nz=(int)(extent.Z/cellSize)+1;

@@ -6,8 +6,8 @@ public sealed partial class Plugin {
     string resourceStatus="Not sampled",prefixStatus="Not compared";
     void CaptureMeshResource(){
         resourceSample=null;prefixStatus="Not compared";
-        if(!client.IsLoggedIn||objects.LocalPlayer is not {} player){resourceStatus="No local player";return;}
-        resourceSample=SkeletonProbe.SampleMeshResource(player.Address,meshSlot,out resourceStatus);
+        if(!client.IsLoggedIn||GarmentSourceAddress() is not {} address){resourceStatus="No actor";return;}
+        resourceSample=SkeletonProbe.SampleMeshResource(address,meshSlot,out resourceStatus);
         if(resourceSample is not {} sample)return;
         if(!MeshResourceEvidence.IsVanillaEquipmentPath(sample.Name)){
             prefixStatus="Non-vanilla or opaque resource name; no automatic file access";return;

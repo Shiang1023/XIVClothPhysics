@@ -8,11 +8,12 @@ public sealed partial class Plugin {
     int c1Rebases,c1Skipped;
     string c1Status="No clip exported";
     void CancelC1(string reason){if(c1Clip!=null){c1Clip=null;c1Status=reason;}}
-    void DrawC1(LiftMesh mesh,GarmentXpbd g){
-        bool ready=c1FreshStep&&garmentRun&&!garmentPureSkin&&!garmentPoseInterrupted&&garmentSkinPins&&garmentSyncPose&&
+    bool WritebackReady(LiftMesh mesh,GarmentXpbd g)=>c1FreshStep&&garmentRun&&!garmentPureSkin&&!garmentPoseInterrupted&&garmentSkinPins&&garmentSyncPose&&
             garmentMotion==2&&garmentAppliedPose is { } pose&&pose.Render.Length==mesh.Points.Length&&
             pose.Nodes.Length==g.P.Length&&mesh.SelectedFaceCount==mesh.Indices.Length/3&&
             ReferenceEquals(mesh,garmentSource)&&garmentStatus=="Running indexed garment XPBD preview";
+    void DrawC1(LiftMesh mesh,GarmentXpbd g){
+        bool ready=WritebackReady(mesh,g);
         if(c1Clip!=null){
             double now=clock.Elapsed.TotalSeconds;
             if(!garmentRun||garmentPureSkin||!garmentSkinPins||!garmentSyncPose||garmentMotion!=2){CancelC1("Clip cancelled: physics mode changed");}

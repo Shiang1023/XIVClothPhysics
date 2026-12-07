@@ -129,7 +129,7 @@ public sealed partial class Plugin {
         if(developerMode||ImGui.CollapsingHeader(T("實際裝備資源（原版）","Actual equipment resource (vanilla)")))DrawMeshResource();
         if(ImGui.Button(T("讀取目前裝備路徑","Read equipment path"))){
             meshParts=[];meshSelection=-1;mdlPath="";meshCandidates=[];searchedPath="";loadedPath="";
-            if(client.IsLoggedIn&&objects.LocalPlayer is {} player){var path=SkeletonProbe.VanillaEquipmentPath(player.Address,meshSlot,out meshStatus);if(path!=null)mdlPath=path;}
+            if(client.IsLoggedIn&&GarmentSourceAddress() is {} address){var path=SkeletonProbe.VanillaEquipmentPath(address,meshSlot,out meshStatus);if(path!=null)mdlPath=path;}
             else meshStatus="No local player";
         }
         if(ImGui.InputText("MDL path",ref mdlPath,256)){meshParts=[];meshCandidates=[];searchedPath="";loadedPath="";meshStatus="Path changed; load again";}

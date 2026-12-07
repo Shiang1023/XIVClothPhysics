@@ -29,7 +29,7 @@ public sealed partial class Plugin {
         changed|=ImGui.Checkbox(T("8. 挺度滑桿使用有效範圍","8. Stiffness slider uses a useful range"),ref garmentFeel.RemapBend);
         changed|=ImGui.Checkbox(T("9. 限制布料離腰部的最遠距離（防止被拉長）","9. Tether fabric to the waist (no over-stretch)"),ref garmentFeel.Tether);
         if(garmentFeel.Tether)ImGui.SliderFloat(T("容許拉長比例","Allowed stretch"),ref garmentFeel.TetherSlack,1,1.5f,"%.2f");
-        changed|=ImGui.Checkbox(T("10. 有實際體表時，關閉互相打架的舊碰撞層（側邊、三角面、固定點推開）","10. With actual skin, disable the conflicting legacy layers (side, triangle, pin relief)"),ref garmentSkinFirst);
+        changed|=ImGui.Checkbox(T("10. 有實際體表時以皮膚為主：關閉側邊、三角面、固定點推開、CCD，導引也避開皮膚","10. Skin first: disable side, triangle, pin relief and CCD layers; guide also respects the skin"),ref garmentSkinFirst);
         ImGui.Checkbox(T("11. 卡進身體（臀部、大腿）的布料自動拉回","11. Pull cloth trapped inside the body back out"),ref bodyUntrap);
         if(ImGui.Checkbox(T("12. 依裙骨權重決定固定區（取代腰部高度 20%）","12. Choose pinned waist from skirt-bone weights (instead of top 20% height)"),ref garmentWeightPins)&&garmentSource!=null)InitGarment(garmentSource);
         ImGui.TextWrapped(T($"固定區：{(g.PinsFromOverride?"依權重":"依高度")}，{g.PinnedCount}/{g.P.Length} 個節點（角色身上的黃線）",$"Pins: {(g.PinsFromOverride?"weights":"height")}, {g.PinnedCount}/{g.P.Length} nodes (yellow on the actor)"));

@@ -26,6 +26,11 @@ public sealed partial class Plugin {
                 nextSkirtWrite=0;skirtWriteStatus="";
             }catch(Exception ex){skirtWriteStatus=ex.GetBaseException().Message;}
         }
+        PublishSkirtWrite(mesh,solver,fresh);
+        if(skirtWriteStatus.Length>0)ImGui.TextWrapped(skirtWriteStatus);
+    }
+    // Non-UI part; also called from the frame update when the window is not drawn.
+    void PublishSkirtWrite(LiftMesh mesh,GarmentXpbd solver,bool fresh){
         if(skirtLayer is {} layer){
             if(layer.Error is {} error){StopSkirtWrite();skirtWriteStatus=error;}
             else if(fresh&&clock.Elapsed.TotalSeconds>=nextSkirtWrite&&garmentAppliedPose is {} pose){
@@ -38,6 +43,5 @@ public sealed partial class Plugin {
                 skirtWriteStatus=$"{shifts.Count} 裙骨 | Brio 姿勢幀 {layer.Frames}";
             }
         }
-        if(skirtWriteStatus.Length>0)ImGui.TextWrapped(skirtWriteStatus);
     }
 }

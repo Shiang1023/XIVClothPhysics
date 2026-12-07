@@ -113,15 +113,21 @@ public sealed class GarmentXpbd {
     public int SuppressedNodes {get;private set;}
     public float MinimumContactWeight {get;private set;}=1;
     public float ContactWeightAt(int renderVertex)=>contactWeight[VertexToNode[renderVertex]];
-    void UpdateContactWeights(float dt,ClothSettings settings,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules,Vector3[]? targets,GarmentAnimationGuide? guide){
+    void UpdateContactWeights(float dt,ClothSettings settings,Vector3 o,Quaternion q,IReadOnlyList<BodyCapsule>? capsules,Vector3[]? targets,GarmentAnimationGuide? guide,BodySurface? body=null){
         SuppressedNodes=0;MinimumContactWeight=1;
-        if(guide==null||!guide.ContactAware||targets==null||!settings.Body||capsules==null||capsules.Count==0){
+        if(guide==null||!guide.ContactAware||targets==null||!settings.Body||(capsules==null||capsules.Count==0)&&body==null){
             Array.Fill(contactWeight,1f);return;
         }
         Array.Fill(requestedWeight,1f);
         for(int i=0;i<P.Length;i++)if(W[i]>0){
             float depth=0;var target=Cloth.World(targets[i],o,q);
-            foreach(var c in capsules)depth=Math.Max(depth,GarmentContacts.Penetration(target,c,settings.Gap));
+            if(capsules!=null)foreach(var c in capsules)depth=Math.Max(depth,GarmentContacts.Penetration(target,c,settings.Gap));
+            // 0.5.32: also stop pulling toward targets that sink into the actual
+            // skin (beyond the bind-pose overlap), so guide and skin do not fight.
+            if(body!=null&&body.Query(target,.045f,out _,out float sd)){
+                float need=Math.Min(settings.Gap,body.RestOverlap!=null&&body.RestOverlap.Length==P.Length?body.RestOverlap[i]:settings.Gap);
+                depth=Math.Max(depth,need-sd);
+            }
             requestedWeight[i]=guide.ContactWeight(depth);
         }
         // One-ring propagation, using an immutable first pass so traversal order
@@ -156,6 +162,10 @@ public sealed class GarmentXpbd {
     public float LastTargetJump {get;private set;}
     public GarmentFeel? Feel {get;set;}
     public bool PinsFromOverride {get;private set;}
+    // Self-contact pairs gathered once per step (plugin turns this on).
+    public bool CachedSelfContacts {get;set;}
+    public bool SkinAwareGuide {get;set;}
+    public int SelfPairs=>contacts.SelfPairs;
     public float Inverted {get;private set;}
     public int TetherClamps {get;private set;}
     int[] tetherSource=[];float[] tetherLength=[];float[] hingeWeight=[];
@@ -343,7 +353,7 @@ public sealed class GarmentXpbd {
         if(sideActive)sideContacts.Begin(P,W,capsules!,dt,s.Gap,sideLimit);else sideContacts.Clear();
         RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
         SurfaceProjections=0;SurfaceResidual=null;
-        UpdateContactWeights(dt,s,o,q,capsules,targets,guide);
+        UpdateContactWeights(dt,s,o,q,capsules,targets,guide,meshActive&&SkinAwareGuide?bodySurface:null);
         BodyContacts=SelfContacts=0;MaxBodyPenetration=0;Array.Clear(contactNormals);
         var rootVelocity=(o-frameOrigin)/dt;
         FrameVerticalSpeed=rootVelocity.Y;
@@ -414,6 +424,7 @@ public sealed class GarmentXpbd {
             bodySurface!.Detect(P,W,bodyBand,targetWorld);
             if(targetWorld!=null&&bodySurface.Untrap(P,Prev,W,targetWorld,bodyBand,.02f)>0)bodySurface.Detect(P,W,bodyBand,targetWorld);
         }
+        if(s.Self&&CachedSelfContacts)contacts.SelfDetect(P,Rest,W,selfGap,.01f);
         frameOrigin=o;frameRotation=q;
         float aS=(1-s.Stretch)*.00000025f/(dt*dt),aB=(1-s.Bend)*.00002f/(dt*dt);
         bool remap=feel!=null&&feel.RemapBend;
@@ -473,7 +484,7 @@ public sealed class GarmentXpbd {
                 hinge.Solve(P,W,alpha,.005f);
             }}
             else for(int j=0;j<bend.Count;j++)Solve(bend[j],aB,bendLengths?[j]??bend[j].L);
-            if(s.Self)SelfContacts+=contacts.SelfProject(P,Rest,W,selfGap);
+            if(s.Self)SelfContacts+=CachedSelfContacts?contacts.SelfProjectCached(P,Rest,W,selfGap):contacts.SelfProject(P,Rest,W,selfGap);
             if(ccdActive)ccd.Project(P,contactNormals);
             if(surfaceActive)SurfaceProjections+=GarmentSurfaceContacts.Project(P,Prev,W,contactNormals,surfaceFaces,capsules!,s.Gap,surfaceLimit);
             if(s.Body&&capsules!=null)for(int i=0;i<P.Length;i++)if(W[i]>0)for(int j=0;j<capsules.Count;j++){

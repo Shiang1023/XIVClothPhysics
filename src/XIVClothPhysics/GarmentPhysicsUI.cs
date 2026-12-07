@@ -187,7 +187,7 @@ public sealed partial class Plugin {
             garmentLo=current.Points[0];garmentHi=garmentLo;foreach(var v in current.Points){garmentLo=Vector3.Min(garmentLo,v);garmentHi=Vector3.Max(garmentHi,v);}
             garmentSource=current;garmentFaces=(bool[])current.SelectedFaces.Clone();
             PrepareBodySurface(current);
-            RestartGarment();garmentRun=true;garmentStatus="Running indexed garment XPBD preview";
+            RestartGarment();garmentRun=true;garmentStatus="Running indexed garment XPBD preview";RememberEquipment();
         }catch(Exception ex){garmentStatus="Initialization failed: "+ex.Message;}
     }
     void StepGarment(){
@@ -195,6 +195,7 @@ public sealed partial class Plugin {
         var g=garment;if(g==null)return;
         garmentActorVelocityValid=false;
         double now=clock.Elapsed.TotalSeconds,elapsed=now-garmentLast;garmentLast=now;
+        CheckEquipmentChange(now);
         if(!garmentRun){garmentAccum=0;garmentHaveRoot=false;ClearPoseTimeline();return;}
         if(elapsed<0||elapsed>.25){garmentAccum=0;garmentHaveRoot=false;ClearPoseTimeline();garmentPoseInterrupted=true;return;}
         const float h=1f/120;
@@ -287,9 +288,10 @@ public sealed partial class Plugin {
                 Vector3[]? subSkin=null;
                 var stepBody=StepBodySurface();
                 g.Feel=garmentFeel;bool skinFirst=garmentSkinFirst&&stepBody!=null;
+                g.CachedSelfContacts=garmentFastSelf;g.SkinAwareGuide=skinFirst;
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
-                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
+                g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd&&!skinFirst,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -420,6 +422,7 @@ public sealed partial class Plugin {
             if(garmentSurfaceContact)ImGui.TextWrapped(T($"離散布面碰撞：{g.SurfaceFaceCount} / 4000 面；需開啟身體碰撞。超過上限會暫停解算。布面投影不移動固定點，尚無連續碰撞。",$"Discrete surface contact: {g.SurfaceFaceCount} / 4000 faces; requires body projections. Over budget pauses solver. Surface projection leaves pins fixed; no CCD."));
             }
             DrawFeelControls(g);
+            DrawFrameTickControls(g);
             DrawStabilityControls(g);
             DrawBodySurfaceControls(g);
             if(ImGui.CollapsingHeader(T("骨骼蒙皮與動畫導引","Skinning and animation guide"))){
@@ -532,7 +535,7 @@ public sealed partial class Plugin {
                 ImGui.TextWrapped(T("使用解算座標速度近似動態程度，不辨識動作類型。只降低自由區導引；全可動三角面才參與邊長協調。固定點、碰撞、氣流與手動數值不變。","Uses solver-frame speed as a motion proxy, not gait recognition. Reduces free-region guide; coordinates only fully movable faces. Pins, contacts, air and manual values unchanged."));
             }
             }
-            StepGarment();
+            lastDrawFrame=frameIndex;StepGarment();
             DrawC1(current,g);
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);

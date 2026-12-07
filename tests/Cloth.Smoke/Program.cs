@@ -1135,3 +1135,25 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(g.P.Any(p=>!float.IsFinite(p.LengthSquared())))throw new Exception("weight-pinned panel finite");
     Console.WriteLine("PASS skirt-bone weight pins");
 }
+{
+    // 0.5.32: cached self-contact pairs match the per-iteration hash.
+    const int cols=15,rows=15;var pts=new List<Vector3>();var idx=new List<int>();
+    for(int j=0;j<rows;j++)for(int i=0;i<cols;i++)pts.Add(new(-.14f+.28f*i/(cols-1),-.28f*j/(rows-1),0));
+    for(int j=0;j+1<rows;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
+    var s=new ClothSettings{Body=false,Self=true,Gravity=9.8f,Bend=.2f,Iterations=8};
+    float MinGap(bool cached,out double ms,out int pairs){
+        var p=new GarmentXpbd(pts.ToArray(),idx.ToArray(),Enumerable.Repeat(true,pts.Count).ToArray(),.07f){CachedSelfContacts=cached};
+        // Fold the lower half up against the upper half so it rests on itself.
+        for(int i=0;i<p.P.Length;i++)if(p.W[i]>0&&p.P[i].Y<-.14f){var v=p.P[i];p.P[i]=p.Prev[i]=new(v.X,-.28f-v.Y,.003f);}
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        for(int k=0;k<60;k++)p.Step(dt,s,Vector3.Zero,Quaternion.Identity);
+        ms=watch.Elapsed.TotalMilliseconds/60;pairs=p.SelfPairs;
+        float min=float.MaxValue;
+        for(int i=0;i<p.P.Length;i++)for(int j=i+1;j<p.P.Length;j++)
+            if(Vector3.Distance(p.Rest[i],p.Rest[j])>.03f)min=Math.Min(min,Vector3.Distance(p.P[i],p.P[j]));
+        return min;
+    }
+    float legacy=MinGap(false,out double legacyMs,out _),cachedGap=MinGap(true,out double cachedMs,out int pairs);
+    if(!(cachedGap>.0025f)||!(legacy>.0025f)||pairs==0)throw new Exception($"cached self contact: legacy {legacy}, cached {cachedGap}, pairs {pairs}");
+    Console.WriteLine($"PASS cached self contact: min gap {legacy*1000:F1}/{cachedGap*1000:F1} mm, {legacyMs:F2} -> {cachedMs:F2} ms per step, {pairs} pairs");
+}

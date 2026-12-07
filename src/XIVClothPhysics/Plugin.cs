@@ -58,10 +58,12 @@ public sealed partial class Plugin : IDalamudPlugin {
     void Show()=>open=true;
     void Reset(){origin=Vector3.Zero;rootMotion=Vector3.Zero;rotation=Quaternion.Identity;accumulator=0;t=0;haveSample=false;relativeYaw=0;bodyReady=false;capsules.Clear();cloth.Reset(origin,rotation);}
     void Update(IFramework f){
+        frameIndex++;
         double now=clock.Elapsed.TotalSeconds,raw=now-lastTime,elapsed=Math.Clamp(raw,0,.05);lastTime=now;
         if(raw>0&&raw<1)frameMs=frameMs==0?raw*1000:frameMs*.9+raw*100;
         if(!open||!client.IsGPosing)StopSkirtWrite();
         if(!open){haveSample=false;accumulator=0;bones.Clear();bodyReady=false;capsules.Clear();solverMs=0;substeps=0;return;}
+        HeadlessGarmentTick();
         try {
             if(c2Requested)SampleC2();
             var player=objects.LocalPlayer;
@@ -96,7 +98,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.31 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
+    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.32 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
         ImGui.Checkbox(T("開發者模式（完整參數與診斷）","Developer mode (all settings and diagnostics)"),ref developerMode);
         ImGui.SameLine();ImGui.Checkbox("English UI",ref english);
         bool showGpose=config.ShowDuringGpose;

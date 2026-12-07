@@ -104,8 +104,12 @@ public sealed class BodySurface {
         Indices=kept.ToArray();VertexCount=rest.Length;
         // Open edges are judged on position-welded vertices: UV/normal seams and
         // joins between merged skin meshes split indices but are not openings.
-        var weld=new int[rest.Length];var byPosition=new Dictionary<Vector3,int>();
-        for(int i=0;i<rest.Length;i++){if(!byPosition.TryGetValue(rest[i],out int w)){w=i;byPosition.Add(rest[i],i);}weld[i]=w;}
+        // Quantized to 0.05 mm so float noise in exported seams still welds.
+        var weld=new int[rest.Length];var byPosition=new Dictionary<(int,int,int),int>();
+        for(int i=0;i<rest.Length;i++){
+            var key=((int)MathF.Round(rest[i].X*20000),(int)MathF.Round(rest[i].Y*20000),(int)MathF.Round(rest[i].Z*20000));
+            if(!byPosition.TryGetValue(key,out int w)){w=i;byPosition.Add(key,i);}weld[i]=w;
+        }
         var edges=new Dictionary<long,int>();
         for(int i=0;i<Indices.Length;i+=3)for(int e=0;e<3;e++){
             int a=weld[Indices[i+e]],b=weld[Indices[i+(e+1)%3]];if(a==b)continue;

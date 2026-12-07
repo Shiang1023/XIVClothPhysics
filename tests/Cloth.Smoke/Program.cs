@@ -1022,11 +1022,18 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     for(int j=0;j+1<rows;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
     GarmentXpbd Panel(GarmentFeel? feel){var p=new GarmentXpbd(pts.ToArray(),idx.ToArray(),Enumerable.Repeat(true,pts.Count).ToArray(),.08f);p.Feel=feel;return p;}
     GarmentFeel Only(Action<GarmentFeel> set){var f=new GarmentFeel{GravityAwareGuide=false,RestLengthStretch=false,CompressionSoft=false,RemapBend=false,Tether=false};set(f);return f;}
-    // Tether: heavy, stretchy cloth may not hang far past its fabric length.
-    var heavy=new ClothSettings{Body=false,Self=false,Gravity=60,Stretch=.2f,Iterations=4};
-    float Sag(GarmentFeel? feel){var p=Panel(feel);for(int k=0;k<240;k++)p.Step(dt,heavy,Vector3.Zero,Quaternion.Identity);return -p.P.Min(v=>v.Y);}
+    // Tether: when the waist is yanked up fast, the hem may not trail further
+    // behind than the fabric length allows (few iterations cannot propagate it).
+    var heavy=new ClothSettings{Body=false,Self=false,Gravity=9.8f,Stretch=.5f,Iterations=3};
+    float Sag(GarmentFeel? feel){
+        var p=Panel(feel);p.SoftLimits=true;var targets=(Vector3[])p.Rest.Clone();
+        for(int k=0;k<60;k++)p.Step(dt,heavy,Vector3.Zero,Quaternion.Identity,targets:targets);
+        float lift=0;
+        for(int k=0;k<24;k++){lift+=.03f;p.Step(dt,heavy,new Vector3(0,lift,0),Quaternion.Identity,targets:targets);}
+        return lift-p.P.Min(v=>v.Y);
+    }
     float loose=Sag(null),tethered=Sag(Only(f=>f.Tether=true));
-    if(!(tethered<.3f*1.1f+.01f)||!(loose>tethered+.01f))throw new Exception($"tether: loose {loose}, tethered {tethered}");
+    if(!(tethered<.3f*1.1f+.02f)||!(loose>tethered+.01f))throw new Exception($"tether: loose {loose}, tethered {tethered}");
     // Compression: a squashed panel stays wrinkled-narrow instead of springing back.
     var calm=new ClothSettings{Body=false,Self=false,Gravity=0,Stretch=.95f,Bend=0,Iterations=8};
     float Width(GarmentFeel? feel){

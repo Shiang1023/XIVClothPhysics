@@ -13,14 +13,22 @@ internal sealed class BrioSkirtLayer : IDisposable {
     readonly MethodInfo getEntity,getCapability,clone,getBonePose,apply;
     readonly PropertyInfo poseInfo,identity;
     readonly FieldInfo translation,actorObject;
+    readonly FieldInfo? rotationField;
     readonly Type boneIdType;
     readonly object slot,none,position,disabled,noMirror;
+    readonly object? positionRotation;
     readonly EventInfo start,end;
     readonly Delegate startHandler,endHandler;
     readonly GarmentActorKey key;
     readonly Func<bool> validActor;
     readonly Dictionary<string,object> boneIds=new();
     Dictionary<string,Vector3> offsets=new();
+    // 0.5.41: optional per-bone rotation (model space, about the bone head) and
+    // the bone's current model rotation, for the local-space conversion.
+    Dictionary<string,(Quaternion Delta,Quaternion Bone)> rotations=new();
+    readonly Dictionary<string,Quaternion> appliedRotations=new();
+    public bool LocalRotation {get;set;}
+    public bool RotationSupported=>rotationField!=null&&positionRotation!=null;
     long updated,lastFrame;
     readonly Dictionary<string,Vector3> appliedOffsets=new();
     object? capability,original,shadow;
@@ -31,6 +39,7 @@ internal sealed class BrioSkirtLayer : IDisposable {
     // check fails for a frame.
     public bool FadeOnInvalid {get;set;}
     public Dictionary<string,Vector3> AppliedSnapshot(){lock(gate)return new(appliedOffsets);}
+    public Dictionary<string,Quaternion> AppliedRotationSnapshot(){lock(gate)return new(appliedRotations);}
 
     public BrioSkirtLayer(IGameObject actor,GarmentActorKey key,Func<bool> validActor){
         this.key=key;this.validActor=validActor;
@@ -60,9 +69,11 @@ internal sealed class BrioSkirtLayer : IDisposable {
         var transform=TypeOf("Core.Transform");
         identity=transform.GetProperty("Identity")!;
         translation=transform.GetField("Position")!;
+        rotationField=transform.GetField("Rotation");
         slot=Enum.Parse(TypeOf("Game.Posing.PoseInfoSlot"),"Character");
         var components=TypeOf("Core.TransformComponents");
         none=Enum.Parse(components,"None");position=Enum.Parse(components,"Position");
+        try{positionRotation=Enum.ToObject(components,Convert.ToInt64(position)|Convert.ToInt64(Enum.Parse(components,"Rotation")));}catch(ArgumentException){positionRotation=null;}
         disabled=TypeOf("Game.Posing.BoneIKInfo").GetField("Disabled")!.GetValue(null)!;
         noMirror=Enum.Parse(TypeOf("Game.Posing.PoseMirrorMode"),"None");
         start=serviceType.GetEvent("SkeletonUpdateStart")!;end=serviceType.GetEvent("SkeletonUpdateEnd")!;
@@ -72,7 +83,8 @@ internal sealed class BrioSkirtLayer : IDisposable {
         try{start.AddEventHandler(skeletonService,startHandler);}catch{end.RemoveEventHandler(skeletonService,endHandler);throw;}
     }
 
-    public void Publish(Dictionary<string,Vector3> next){lock(gate){offsets=next;updated=Stopwatch.GetTimestamp();}}
+    public void Publish(Dictionary<string,Vector3> next){lock(gate){offsets=next;rotations=new();updated=Stopwatch.GetTimestamp();}}
+    public void Publish(Dictionary<string,Vector3> next,Dictionary<string,(Quaternion Delta,Quaternion Bone)> turns){lock(gate){offsets=next;rotations=turns;updated=Stopwatch.GetTimestamp();}}
     void Restore(){
         if(capability!=null&&ReferenceEquals(poseInfo.GetValue(capability),shadow))poseInfo.SetValue(capability,original);
         capability=null;original=null;shadow=null;
@@ -85,12 +97,12 @@ internal sealed class BrioSkirtLayer : IDisposable {
             lastFrame=now;
             bool valid=validActor();
             if(disposed||Error!=null||offsets.Count==0||!valid&&(!FadeOnInvalid||appliedOffsets.Count==0)){
-                appliedOffsets.Clear();
+                appliedOffsets.Clear();appliedRotations.Clear();
                 return;
             }
             double age=Stopwatch.GetElapsedTime(updated,now).TotalSeconds;
             float weight=valid?Math.Clamp((float)((.35-age)/.15),0,1):0;
-            if(weight==0&&appliedOffsets.Values.All(v=>v.LengthSquared()<1e-8f)){appliedOffsets.Clear();return;}
+            if(weight==0&&appliedOffsets.Values.All(v=>v.LengthSquared()<1e-8f)&&appliedRotations.Values.All(q=>q.W>.99999f)){appliedOffsets.Clear();appliedRotations.Clear();return;}
             var entity=getEntity.Invoke(manager,[entityId]);
             if(entity==null||!actorObject.DeclaringType!.IsInstanceOfType(entity)||actorObject.GetValue(entity) is not IGameObject actor||
                actor.Address!=key.Address||actor.ObjectIndex!=key.Index||actor.GameObjectId!=key.Id)return;
@@ -108,7 +120,18 @@ internal sealed class BrioSkirtLayer : IDisposable {
                 var filtered=prior+step;
                 appliedOffsets[name]=filtered;
                 var value=identity.GetValue(null)!;translation.SetValue(value,filtered);
-                apply.Invoke(bone,[value,null,none,position,disabled,noMirror,true]);
+                bool turn=RotationSupported&&(rotations.ContainsKey(name)||appliedRotations.ContainsKey(name));
+                if(turn){
+                    var (want,boneRotation)=rotations.GetValueOrDefault(name,(Quaternion.Identity,Quaternion.Identity));
+                    var priorTurn=appliedRotations.GetValueOrDefault(name,Quaternion.Identity);
+                    var goal=Quaternion.Slerp(Quaternion.Identity,want,weight);
+                    var turned=Quaternion.Normalize(Quaternion.Slerp(priorTurn,goal,1-MathF.Exp(-dt/.035f)));
+                    appliedRotations[name]=turned;
+                    // Model-space delta, or the same turn expressed in the bone's own frame.
+                    var applied=LocalRotation?Quaternion.Normalize(Quaternion.Conjugate(boneRotation)*turned*boneRotation):turned;
+                    rotationField!.SetValue(value,applied);
+                }
+                apply.Invoke(bone,[value,null,none,turn?positionRotation!:position,disabled,noMirror,true]);
             }
             capability=cap;original=previous;shadow=copy;
             poseInfo.SetValue(cap,copy);Frames++;

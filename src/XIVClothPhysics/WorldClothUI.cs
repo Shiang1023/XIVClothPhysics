@@ -47,6 +47,19 @@ public sealed partial class Plugin {
             drawn++;
         }
         DrawBodySurfaceWorld(toWorld,pose);
+        if(showFitPreview&&skirtLayer!=null&&skirtFitPreview.Length==mesh.Points.Length){
+            // Orange: what the skirt bones can actually reach (≈ the real skirt).
+            var fitScreen=new Vector2[mesh.Points.Length];var fitState=new byte[mesh.Points.Length];
+            bool Fit(int v){
+                if(fitState[v]==0){var world=Vector3.Transform(skirtFitPreview[v],toWorld);fitState[v]=(byte)(float.IsFinite(world.LengthSquared())&&gameGui.WorldToScreen(world,out fitScreen[v])?1:2);}
+                return fitState[v]==1;
+            }
+            for(int f=0;f<faces;f+=step){
+                int i=3*f,a=mesh.Indices[i],b=mesh.Indices[i+1],c=mesh.Indices[i+2];
+                if(!mesh.SelectedFaces[f]||!Fit(a)||!Fit(b)||!Fit(c))continue;
+                drawList.AddTriangle(fitScreen[a],fitScreen[b],fitScreen[c],0xC03C8CFFu,1);
+            }
+        }
         ImGui.TextWrapped(T($"綠線為物理解算、黃線為固定的腰部區（跟隨遊戲原本蒙皮），每幀顯示 {drawn} 個三角面；線框可穿過前景顯示。",$"Solved cloth: {drawn} projected triangles. Wireframe draws through foreground geometry."));
     }
 }

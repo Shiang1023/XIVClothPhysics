@@ -1219,3 +1219,23 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(strict.ClothFaces>=r.ClothFaces)throw new Exception("higher skirt threshold must select less");
     Console.WriteLine($"PASS sewn-on shorts split: {r.Summary}");
 }
+{
+    // 0.5.41: a panel hinged at the waist and flared at the hem is reproduced
+    // by the rigid (rotation) fit, but only halfway by translation-only.
+    var palette=new[]{"j_kosi","j_sk_s_a_l"};
+    var verts=new List<Vector3>();var weights=new List<GarmentSkinning.Influence[]>();var target=new List<Vector3>();
+    for(int j=0;j<=10;j++)for(int i=0;i<5;i++){
+        float y=-.04f*j,z=-.04f+.02f*i;verts.Add(new(.15f,y,z));
+        weights.Add([new(1,1f)]);
+        float angle=.4f;var swung=new Vector3(.15f+MathF.Sin(angle)*-y,MathF.Cos(angle)*y,z);// rotate about the head (0.15,0,0) around Z
+        target.Add(swung-new Vector3(.15f,y,z));
+    }
+    var head=new Dictionary<string,Vector3>{["j_sk_s_a_l"]=new(.15f,0,0)};
+    var rigid=SkirtFit.FitRigid(palette,weights.ToArray(),target.ToArray(),verts.ToArray(),head);
+    var predicted=SkirtFit.Predict(palette,weights.ToArray(),verts.ToArray(),head,rigid);
+    var moved=SkirtFit.Fit(palette,weights.ToArray(),target.ToArray());
+    float rigidErr=target.Select((t,i)=>Vector3.Distance(t,predicted[i])).Max();
+    float transErr=target.Select(t=>Vector3.Distance(t,moved["j_sk_s_a_l"])).Max();
+    if(!(rigidErr<transErr*.5f))throw new Exception($"rigid fit should beat translation: rigid {rigidErr}, translation {transErr}");
+    Console.WriteLine($"PASS rigid skirt-bone fit: hem error {transErr*1000:F0} mm -> {rigidErr*1000:F0} mm");
+}

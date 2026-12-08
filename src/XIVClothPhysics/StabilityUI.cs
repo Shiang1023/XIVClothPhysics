@@ -9,6 +9,7 @@ public sealed partial class Plugin {
     float garmentDepenetrationSpeed=.3f;
     int garmentHeldSamples,writebackCompensatedBones;
     Dictionary<string,Vector3> sampledWriteback=new();
+    Dictionary<string,Quaternion> sampledWritebackTurn=new();
 
     // Brio applies the skirt-bone offsets during the skeleton update, before
     // the pose is sampled here. Remember what was applied for this sample so
@@ -16,14 +17,21 @@ public sealed partial class Plugin {
     // feeds back into its own input and settles at about half the physics).
     void CaptureAppliedWriteback(){
         sampledWriteback=garmentWritebackCompensate&&skirtLayer is {} layer?layer.AppliedSnapshot():new();
+        sampledWritebackTurn=garmentWritebackCompensate&&skirtLayer is {} turnLayer?turnLayer.AppliedRotationSnapshot():new();
     }
     GarmentSkinning.BonePose[] SkinCurrentForTargets(){
         var current=garmentBoneProbe.SkinCurrent;
         writebackCompensatedBones=0;
-        if(!garmentWritebackCompensate||sampledWriteback.Count==0)return current;
+        if(!garmentWritebackCompensate||sampledWriteback.Count==0&&sampledWritebackTurn.Count==0)return current;
         var copy=(GarmentSkinning.BonePose[])current.Clone();
         for(int i=0;i<copy.Length;i++)
-            if(sampledWriteback.TryGetValue(copy[i].Name,out var applied)){copy[i]=copy[i] with{Position=copy[i].Position-applied};writebackCompensatedBones++;}
+            {
+                bool hit=false;
+                if(sampledWriteback.TryGetValue(copy[i].Name,out var applied)){copy[i]=copy[i] with{Position=copy[i].Position-applied};hit=true;}
+                // Applied turn D: sampled = D * animated, so animated = conj(D) * sampled.
+                if(sampledWritebackTurn.TryGetValue(copy[i].Name,out var turn)){copy[i]=copy[i] with{Rotation=Quaternion.Normalize(Quaternion.Conjugate(turn)*copy[i].Rotation)};hit=true;}
+                if(hit)writebackCompensatedBones++;
+            }
         return copy;
     }
     bool CanHoldPose(double now)=>garmentHoldPose&&garmentSyncPose&&garmentLastValidPose>=0&&now-garmentLastValidPose<=.25&&garmentTimeline.Count>0;

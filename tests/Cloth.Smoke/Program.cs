@@ -1201,17 +1201,3 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!threw)throw new Exception("weight/index width mismatch must be rejected");
     Console.WriteLine("PASS skin decoder: 4- and 8-influence layouts");
 }
-{
-    // 0.5.38: MDL V6 variable-length bone tables.
-    var bytes=new byte[64];int start=8;
-    void U16(int at,int v){bytes[at]=(byte)v;bytes[at+1]=(byte)(v>>8);}
-    U16(start,0);U16(start+2,3);U16(start+4,2);U16(start+6,2);   // two headers
-    int data=start+8;U16(data,5);U16(data+2,1);U16(data+4,7);     // table 0: 5,1,7 (+2 bytes pad)
-    U16(data+8,0);U16(data+10,9);                                 // table 1 at offset 2*4: 0,9
-    var tables=MdlBoneTables.ReadV6(bytes,start,2,10,out var how);
-    if(tables==null||!tables[0].SequenceEqual(new[]{5,1,7})||!tables[1].SequenceEqual(new[]{0,9}))throw new Exception($"v6 bone tables: {how}");
-    if(MdlBoneTables.ReadV6(bytes,start,2,8,out _)!=null)throw new Exception("v6 bone index range must be validated");
-    if(!MdlBoneTables.IsV6(0x01000006)||MdlBoneTables.IsV6(0x01000005))throw new Exception("mdl version");
-    if(MdlBoneTables.BoneNameOffsetPosition(1,10,0,false,1,0,0,1,0,1)!=68+136+8+10+56+180+36+16+4)throw new Exception("bone name offset position");
-    Console.WriteLine($"PASS MDL V6 bone tables ({how})");
-}

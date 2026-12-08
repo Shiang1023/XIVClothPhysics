@@ -52,7 +52,6 @@
     <Compile Include="../Cloth.Core/BodySurface.cs" Link="BodySurface.cs" />
     <Compile Include="../Cloth.Core/GarmentFeel.cs" Link="GarmentFeel.cs" />
     <Compile Include="../Cloth.Core/GarmentSegmentation.cs" Link="GarmentSegmentation.cs" />
-    <Compile Include="../Cloth.Core/MdlBoneTables.cs" Link="MdlBoneTables.cs" />
     <None Update="XIVClothPhysics.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

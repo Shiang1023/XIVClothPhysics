@@ -14,7 +14,7 @@ public sealed partial class Plugin {
         }
         if(sample.Prefix.Length==0){prefixStatus="ModelData prefix unavailable";return;}
         try{
-            var file=data.GetFile<MdlFile>(sample.Name);
+            var file=(MdlFile?)data.GetFile<LocalPreviewMdlFile>(sample.Name);
             if(file==null){prefixStatus="Named vanilla file not found";return;}
             var bytes=MeshResourceEvidence.FilePrefix(file.Data,file.FileHeader.VertexDeclarationCount);
             int equal=MeshResourceEvidence.MatchingBytes(bytes,sample.Prefix);

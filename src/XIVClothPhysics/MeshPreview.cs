@@ -64,7 +64,7 @@ public sealed partial class Plugin {
                 meshStatus=meshCandidates.Length==0?"No playable race candidate found; verify exact path in TexTools.":$"Exact MDL absent. Found {meshCandidates.Length} alternate vanilla model(s); select one below.";
                 return;
             }
-            var file=data.GetFile<MdlFile>(path);
+            var file=(MdlFile?)data.GetFile<LocalPreviewMdlFile>(path);
             if(file==null)throw new ArgumentException("Existing MDL could not be loaded");
             PopulateMeshPreview(file,path,explicitChoice);
         }catch(Exception ex){meshStatus=ex.GetType().Name+": "+ex.Message;}

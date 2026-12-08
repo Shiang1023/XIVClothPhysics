@@ -62,12 +62,17 @@ public sealed partial class Plugin {
     }
     int AutoSegment(LiftMesh m,bool manual){
         if(m.Role==MeshRole.Body||m.Role==MeshRole.Rigid||m.SkinWeights.Length!=m.Points.Length||m.SkinPalette.Length==0){
-            if(manual)m.AutoStatus=T("此 Mesh 沒有可用的蒙皮權重或屬於皮膚，無法自動辨識。","No usable skin weights (or a skin mesh); cannot auto-detect.");
+            m.AutoStatus=m.Role==MeshRole.Body?T("皮膚 Mesh（當作碰撞體）","Skin mesh (used as collider)"):T("讀不到蒙皮權重，無法自動辨識：","Skin weights unreadable; cannot auto-detect: ")+m.SkinStatus;
             return 0;
         }
         try{
             var r=GarmentSegmentation.Classify(m.Points,m.Indices,m.SkinWeights,m.SkinPalette);
             m.AutoStatus=r.Summary;
+            if(!r.HasSkirtBones){
+                var top=m.SkinWeights.SelectMany(w=>w).GroupBy(x=>x.Bone).Select(g=>(Name:m.SkinPalette[g.Key],Sum:g.Sum(x=>x.Weight))).OrderByDescending(x=>x.Sum).Take(4).ToArray();
+                float total=Math.Max(1e-6f,top.Sum(x=>x.Sum));
+                m.AutoStatus+=T("｜主要權重骨骼：","| main weighted bones: ")+string.Join(", ",top.Select(x=>$"{x.Name} {x.Sum/m.SkinWeights.Length*100:F0}%"));
+            }
             if(!r.HasSkirtBones||r.ClothFaces==0)return 0;
             m.SelectedFaces=r.Cloth;m.AutoBody=r.Body;
             if(m.Role==MeshRole.Unknown)m.Role=MeshRole.Cloth;   // custom mod material names

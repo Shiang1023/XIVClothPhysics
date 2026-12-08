@@ -332,7 +332,10 @@ public sealed partial class Plugin {
                         if(ImGui.Button(T("確認選取的布料，啟動物理","Confirm the selected cloth and start physics"))){
                             ApplySimpleGarmentPreset();ApplySavedProfile();InitGarment(current);if(garment!=null)editClothSelection=false;
                         }
-                    }else ImGui.TextWrapped(T("請先選取布料（自動辨識或手動）；不支援的蒙皮格式請使用開發者模式。","Select cloth first (auto-detect or manual); unsupported skin formats require developer mode."));
+                    }else{
+                        ImGui.TextWrapped(T("這個 Mesh 沒有可啟動的布料。","No cloth to start in this mesh.")+(current.AutoStatus.Length>0?" "+current.AutoStatus:""));
+                        ImGui.TextWrapped(T("插件是透過裙骨（j_sk_）讓角色身上的衣服動；沒有裙骨權重的衣服目前只能在開發者模式預覽，無法寫回。","The plugin moves the worn garment through skirt bones (j_sk_); garments without them can only be previewed in developer mode, not written back."));
+                    }
                 }else if(eligible&&ImGui.Button(T("套用推薦物理設定","Apply recommended physics settings"))){
                     ApplySimpleGarmentPreset();InitGarment(current);
                 }

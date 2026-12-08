@@ -1185,3 +1185,19 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(pins==null||!pins[0]||pins[16])throw new Exception("waistband pinned, skirt body free");
     Console.WriteLine($"PASS automatic garment split: {r.Summary}");
 }
+{
+    // 0.5.37: skin decoder handles 4-influence and 8-influence (UShort4 = 8 bytes) layouts.
+    var vb=new byte[2*16];
+    // vertex 0: weights 200,55 on bones 1,2 (4-byte layout at 0, indices at 4)
+    vb[0]=200;vb[1]=55;vb[4]=1;vb[5]=2;
+    vb[16]=255;vb[20]=3;
+    var four=GarmentSkinning.DecodeElements(vb,2,[(0,16,8)],[(4,16,5)],4);
+    if(four[0].Length!=2||MathF.Abs(four[0].First(x=>x.Bone==1).Weight-200/255f)>1e-4f||four[1][0].Bone!=3)throw new Exception("4-influence decode");
+    var eight=new byte[16];
+    for(int k=0;k<8;k++){eight[k]=k<5?(byte)51:(byte)0;eight[8+k]=(byte)k;}// five bones at 51 = 255
+    var e8=GarmentSkinning.DecodeElements(eight,1,[(0,16,17)],[(8,16,17)],8);
+    if(e8[0].Length!=5||e8[0].Any(x=>MathF.Abs(x.Weight-.2f)>1e-4f))throw new Exception("8-influence decode");
+    bool threw=false;try{GarmentSkinning.DecodeElements(eight,1,[(0,16,17)],[(8,16,5)],8);}catch(ArgumentException){threw=true;}
+    if(!threw)throw new Exception("weight/index width mismatch must be rejected");
+    Console.WriteLine("PASS skin decoder: 4- and 8-influence layouts");
+}

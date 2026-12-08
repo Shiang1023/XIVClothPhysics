@@ -7,6 +7,33 @@ public static class GarmentSkinning {
     public readonly record struct BonePose(string Name,int Parent,Vector3 Position,Quaternion Rotation,Vector3 Scale);
     public readonly record struct Influence(int Bone,float Weight);
     static bool Finite(Vector3 v)=>float.IsFinite(v.LengthSquared());
+    // 0.5.37: any number of weight/index elements. Byte widths by vertex type:
+    // 5 UByte4 / 8 NByte4 = 4 bytes, 17 UShort4 = 8 bytes (Dawntrail 8-influence
+    // layout: eight 8-bit weights / eight 8-bit indices). Influences are paired
+    // in declaration order; weights are normalised by their byte sum.
+    public static int InfluenceBytes(int type)=>type switch{5 or 8=>4,17=>8,_=>0};
+    public static Influence[][] DecodeElements(ReadOnlySpan<byte> vb,int count,(long Offset,int Stride,int Type)[] weightElements,(long Offset,int Stride,int Type)[] indexElements,int paletteCount){
+        if(count<1||count>BodySurface.MaxVertices||paletteCount<1||paletteCount>256||weightElements.Length==0||indexElements.Length==0)throw new ArgumentException("Invalid skin weight range");
+        int wn=weightElements.Sum(e=>InfluenceBytes(e.Type)),inn=indexElements.Sum(e=>InfluenceBytes(e.Type));
+        if(weightElements.Any(e=>InfluenceBytes(e.Type)==0)||indexElements.Any(e=>InfluenceBytes(e.Type)==0))throw new ArgumentException("Unsupported skin element type");
+        if(wn!=inn||wn>16)throw new ArgumentException($"Skin weight/index count mismatch ({wn}/{inn})");
+        foreach(var e in weightElements.Concat(indexElements))
+            if(e.Offset<0||e.Stride<InfluenceBytes(e.Type)||e.Offset+(long)(count-1)*e.Stride+InfluenceBytes(e.Type)>vb.Length)throw new ArgumentException("Invalid skin weight range");
+        var result=new Influence[count][];Span<int> wv=stackalloc int[16];Span<int> iv=stackalloc int[16];
+        for(int v=0;v<count;v++){
+            int k=0;foreach(var e in weightElements){int at=checked((int)(e.Offset+(long)v*e.Stride));for(int b=0;b<InfluenceBytes(e.Type);b++)wv[k++]=vb[at+b];}
+            k=0;foreach(var e in indexElements){int at=checked((int)(e.Offset+(long)v*e.Stride));for(int b=0;b<InfluenceBytes(e.Type);b++)iv[k++]=vb[at+b];}
+            int sum=0;var map=new Dictionary<int,int>();
+            for(int j=0;j<wn;j++){
+                int weight=wv[j],bone=iv[j];sum+=weight;if(weight==0)continue;
+                if(bone>=paletteCount)throw new ArgumentException("Skin palette index out of range");
+                map[bone]=map.GetValueOrDefault(bone)+weight;
+            }
+            if(sum<200||sum>300)throw new ArgumentException("Invalid normalized skin weight sum");
+            result[v]=map.Select(x=>new Influence(x.Key,(float)x.Value/sum)).ToArray();
+        }
+        return result;
+    }
     public static Influence[][] Decode(ReadOnlySpan<byte> vb,int count,long wo,int ws,long io,int ins,int paletteCount){
         if(count<1||count>BodySurface.MaxVertices||paletteCount<1||paletteCount>256||wo<0||io<0||ws<4||ins<4||
            wo>vb.Length||io>vb.Length||wo+(long)(count-1)*ws+4>vb.Length||io+(long)(count-1)*ins+4>vb.Length)

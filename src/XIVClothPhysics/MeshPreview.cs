@@ -125,6 +125,7 @@ public sealed partial class Plugin {
         if(developerMode||meshParts.Length==0||ImGui.CollapsingHeader(T("更換衣物來源","Change garment source"))){
         ImGui.TextWrapped(T("讀取原版或手動匯入的本機 MDL；非即時渲染網格，未套用動畫或材質可見性。","Vanilla or manually imported local MDL; not live render mesh, animation or material visibility."));
         string[] slots=["Head","Top","Hands","Legs","Feet"];
+        DrawWornDetect();
         for(int i=0;i<slots.Length;i++){if(i>0)ImGui.SameLine();if(ImGui.RadioButton(slots[i]+"##mesh",meshSlot==i)&&meshSlot!=i){meshSlot=i;meshParts=[];meshSelection=-1;meshCandidates=[];searchedPath="";loadedPath="";mdlPath="";resourceSample=null;resourceStatus="Slot changed; sample again";prefixStatus="Not compared";}}
         if(developerMode||ImGui.CollapsingHeader(T("實際裝備資源（原版）","Actual equipment resource (vanilla)")))DrawMeshResource();
         if(ImGui.Button(T("讀取目前裝備路徑","Read equipment path"))){

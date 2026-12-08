@@ -51,7 +51,7 @@ public static class SkirtFit {
                 foreach(var b in weights[i]){
                     int kb=b.Bone>=0&&b.Bone<index.Length?index[b.Bone]:-1;if(kb<0)continue;
                     Jac(K,b.Weight,vertex[i]-head[names[kb]]);
-                    for(int x=0;x<6;x++)for(int y=0;y<6;y++)A[6*ka+x,6*kb+y]+=J[x]*K[y]+J[6+x]*K[6+y]+J[12+x]*K[12+y];
+                    for(int p=0;p<6;p++)for(int q=0;q<6;q++)A[6*ka+p,6*kb+q]+=J[p]*K[q]+J[6+p]*K[6+q]+J[12+p]*K[12+q];
                 }
             }
         }

@@ -11,7 +11,7 @@ public static class GarmentSegmentation {
     static bool IsLeg(string n)=>n.StartsWith("j_asi",StringComparison.Ordinal)||n.StartsWith("iv_",StringComparison.Ordinal)&&BodySurfaceSource.IsLowerBodyBone(n);
     static bool IsHip(string n)=>n.StartsWith("j_kosi",StringComparison.Ordinal)||n=="j_sebo_a"||n=="n_hara";
     public static SegmentationResult Classify(Vector3[] points,int[] indices,GarmentSkinning.Influence[][] weights,string[] palette,
-        float clothFace=.05f,float pureLeg=.8f){
+        float clothFace=.1f,float legFace=.2f){
         if(points.Length!=weights.Length||indices.Length%3!=0||indices.Any(i=>i<0||i>=points.Length))throw new ArgumentException("Segmentation input mismatch");
         int faces=indices.Length/3;
         var skirtBone=palette.Select(IsSkirt).ToArray();var legBone=palette.Select(IsLeg).ToArray();var hipBone=palette.Select(IsHip).ToArray();
@@ -34,23 +34,26 @@ public static class GarmentSegmentation {
         for(int i=0;i<points.Length;i++)Union(i,root[i]);
         for(int f=0;f<faces;f++){Union(indices[3*f],indices[3*f+1]);Union(indices[3*f],indices[3*f+2]);}
         var faceIsland=new int[faces];var islandCloth=new Dictionary<int,int>();var islandTotal=new Dictionary<int,int>();
-        var faceSkirt=new bool[faces];var facePureLeg=new bool[faces];var faceBodyish=new bool[faces];
+        var faceSkirt=new bool[faces];var faceLeg=new bool[faces];var faceBodyish=new bool[faces];
         for(int f=0;f<faces;f++){
             int a=indices[3*f],b=indices[3*f+1],d=indices[3*f+2];
             int isl=Find(a);faceIsland[f]=isl;
-            faceSkirt[f]=Math.Max(s[a],Math.Max(s[b],s[d]))>=clothFace;
-            float maxS=Math.Max(s[a],Math.Max(s[b],s[d]));
-            facePureLeg[f]=maxS<.02f&&Math.Min(l[a],Math.Min(l[b],l[d]))>=pureLeg;
-            faceBodyish[f]=maxS<.02f&&Math.Min(l[a]+c[a],Math.Min(l[b]+c[b],l[d]+c[d]))>=.6f;
+            // Face averages: a skirt panel is moved by skirt bones; safety shorts
+            // and leg skin carry leg-bone weight; a waistband is hip-only.
+            float fs=(s[a]+s[b]+s[d])/3,fl=(l[a]+l[b]+l[d])/3,fc=(c[a]+c[b]+c[d])/3;
+            faceSkirt[f]=fs>=clothFace;
+            faceLeg[f]=!faceSkirt[f]&&fl>=legFace;
+            faceBodyish[f]=!faceSkirt[f]&&fl+fc>=.6f;
             islandTotal[isl]=islandTotal.GetValueOrDefault(isl)+1;
             if(faceSkirt[f])islandCloth[isl]=islandCloth.GetValueOrDefault(isl)+1;
         }
-        // Islands mostly moved by skirt bones are cloth (waistband faces stay
-        // in and are pinned later); pure-leg faces inside them are skin. Other
-        // islands are shorts / leg skin: body collider where hip/leg weighted.
+        // Islands mostly moved by skirt bones are cloth; inside them, faces that
+        // follow the legs instead (shorts sewn to the skirt, leg skin) become
+        // the body collider, while hip-only waistband faces stay cloth (pinned
+        // later). Other islands are shorts / leg skin: collider where weighted.
         for(int f=0;f<faces;f++){
             int isl=faceIsland[f];float frac=(float)islandCloth.GetValueOrDefault(isl)/islandTotal[isl];
-            if(frac>=.5f){if(facePureLeg[f])body[f]=true;else cloth[f]=true;}
+            if(frac>=.4f){if(faceLeg[f])body[f]=true;else cloth[f]=true;}
             else if(faceSkirt[f]&&frac>=.15f)cloth[f]=true;
             else if(faceBodyish[f])body[f]=true;
         }

@@ -104,6 +104,13 @@ public sealed partial class Plugin {
         }
         if(ImGui.Button(T("選取整個目前 Mesh","Select entire current mesh"))&&current.Role==MeshRole.EquipmentCandidate){Array.Fill(current.SelectedFaces,true);liftConsent=false;liftSeed=-1;}
         if(current.AutoStatus.Length>0)ImGui.TextWrapped(current.AutoStatus);
+        if(current.Role!=MeshRole.Body&&current.SkinWeights.Length==current.Points.Length){
+            // Semi-automatic correction: drag until only the skirt stays green.
+            bool resplit=ImGui.SliderFloat(T("布料門檻：裙骨權重至少","Cloth threshold: skirt-bone weight at least"),ref splitThreshold,.02f,.9f,"%.2f");
+            resplit|=ImGui.SliderFloat(T("碰撞體門檻：腿部權重至少","Collider threshold: leg weight at least"),ref splitLegThreshold,.05f,.9f,"%.2f");
+            if(resplit){splitThreshold=Math.Clamp(splitThreshold,.02f,.9f);splitLegThreshold=Math.Clamp(splitLegThreshold,.05f,.9f);AutoSegment(current,true);liftConsent=false;liftSeed=-1;}
+            ImGui.TextWrapped(T("安全褲還被選到時，把「布料門檻」往右拉；裙子被切掉時往左拉。綠色＝布料。","If shorts are still selected, raise the cloth threshold; if skirt parts drop out, lower it. Green = cloth."));
+        }
         ImGui.TextWrapped(T("一鍵選取只允許裝備材質候選；請確認這個 Mesh 全部是布料。","Whole mesh selection only for equipment-material candidates; review all geometry."));
         if(developerMode||ImGui.CollapsingHeader(T("手動選面與靜態測試","Manual face selection and static test"))){
         if(ImGui.RadioButton(T("選取面","Paint add"),!liftErase))liftErase=false;ImGui.SameLine();if(ImGui.RadioButton(T("擦除面","Paint erase"),liftErase))liftErase=true;

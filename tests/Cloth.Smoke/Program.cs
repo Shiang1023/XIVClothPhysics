@@ -1201,3 +1201,21 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!threw)throw new Exception("weight/index width mismatch must be rejected");
     Console.WriteLine("PASS skin decoder: 4- and 8-influence layouts");
 }
+{
+    // 0.5.39: shorts sewn to the skirt (one island) go to the collider.
+    var palette=new[]{"j_kosi","j_sk_f_a_l","j_asi_a_l"};
+    const int cols=16,rows=8;var pts=new List<Vector3>();var ws=new List<GarmentSkinning.Influence[]>();var idx=new List<int>();
+    for(int j=0;j<rows;j++)for(int i=0;i<cols;i++){
+        pts.Add(new(i*.02f,-j*.03f,0));
+        ws.Add(j==0?[new(0,1f)]:i<8?[new(0,.2f),new(1,.8f)]:[new(0,.4f),new(2,.6f)]);
+    }
+    for(int j=0;j+1<rows;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
+    var r=GarmentSegmentation.Classify(pts.ToArray(),idx.ToArray(),ws.ToArray(),palette);
+    int Face(int j,int i,int k)=>2*(j*(cols-1)+i)+k;
+    bool skirtOk=Enumerable.Range(0,rows-1).All(j=>Enumerable.Range(0,7).All(i=>r.Cloth[Face(j,i,0)]&&r.Cloth[Face(j,i,1)]));
+    bool shortsOk=Enumerable.Range(1,rows-2).All(j=>Enumerable.Range(8,cols-9).All(i=>r.Body[Face(j,i,0)]&&r.Body[Face(j,i,1)]));
+    if(r.Islands!=1||!skirtOk||!shortsOk)throw new Exception($"sewn shorts split: {r.Summary} skirt {skirtOk} shorts {shortsOk}");
+    var strict=GarmentSegmentation.Classify(pts.ToArray(),idx.ToArray(),ws.ToArray(),palette,clothFace:.9f);
+    if(strict.ClothFaces>=r.ClothFaces)throw new Exception("higher skirt threshold must select less");
+    Console.WriteLine($"PASS sewn-on shorts split: {r.Summary}");
+}

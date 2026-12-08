@@ -39,6 +39,7 @@ public sealed partial class Plugin {
     GarmentProfile? pendingProfile;
     string profileStatus="";
     double profileSaveAt=-1;
+    float splitThreshold=.1f,splitLegThreshold=.2f;
 
     // After a model loads: split every non-skin mesh by skirt-bone weights,
     // preselect the cloth, pick the mesh with the most cloth, then restore a
@@ -66,7 +67,7 @@ public sealed partial class Plugin {
             return 0;
         }
         try{
-            var r=GarmentSegmentation.Classify(m.Points,m.Indices,m.SkinWeights,m.SkinPalette);
+            var r=GarmentSegmentation.Classify(m.Points,m.Indices,m.SkinWeights,m.SkinPalette,splitThreshold,splitLegThreshold);
             m.AutoStatus=r.Summary;
             if(!r.HasSkirtBones){
                 var top=m.SkinWeights.SelectMany(w=>w).GroupBy(x=>x.Bone).Select(g=>(Name:m.SkinPalette[g.Key],Sum:g.Sum(x=>x.Weight))).OrderByDescending(x=>x.Sum).Take(4).ToArray();

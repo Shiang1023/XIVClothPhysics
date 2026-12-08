@@ -11,7 +11,7 @@ public static class GarmentSegmentation {
     static bool IsLeg(string n)=>n.StartsWith("j_asi",StringComparison.Ordinal)||n.StartsWith("iv_",StringComparison.Ordinal)&&BodySurfaceSource.IsLowerBodyBone(n);
     static bool IsHip(string n)=>n.StartsWith("j_kosi",StringComparison.Ordinal)||n=="j_sebo_a"||n=="n_hara";
     public static SegmentationResult Classify(Vector3[] points,int[] indices,GarmentSkinning.Influence[][] weights,string[] palette,
-        float clothFace=.1f,float legFace=.2f){
+        float clothFace=.2f,float legFace=.05f){
         if(points.Length!=weights.Length||indices.Length%3!=0||indices.Any(i=>i<0||i>=points.Length))throw new ArgumentException("Segmentation input mismatch");
         int faces=indices.Length/3;
         var skirtBone=palette.Select(IsSkirt).ToArray();var legBone=palette.Select(IsLeg).ToArray();var hipBone=palette.Select(IsHip).ToArray();

@@ -39,7 +39,7 @@ public sealed partial class Plugin {
     GarmentProfile? pendingProfile;
     string profileStatus="";
     double profileSaveAt=-1;
-    float splitThreshold=.1f,splitLegThreshold=.2f;
+    float splitThreshold=.2f,splitLegThreshold=.05f;
 
     // After a model loads: split every non-skin mesh by skirt-bone weights,
     // preselect the cloth, pick the mesh with the most cloth, then restore a

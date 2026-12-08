@@ -18,12 +18,14 @@ public sealed partial class Plugin {
         ImGui.Separator();
         ImGui.TextUnformatted(T("B7.3 本機 PMP / MDL 匯入","B7.3 local PMP / MDL import"));
         ImGui.TextWrapped(T("僅讀取你手動指定的本機檔案，不會套用 Penumbra 選項或上傳。PMP 列出每個明確的模型替換；不推斷目前生效選項。","Only reads a local file you choose; no Penumbra changes or upload. Lists explicit model replacements, not active option resolution."));
+        if(localArchivePath.Length==0&&config.LastPmpPath.Length>0)localArchivePath=config.LastPmpPath;
         if(ImGui.InputText(T("本機檔案路徑","Local file path"),ref localArchivePath,1024)){localChoices=[];localArchiveSnapshot="";}
         if(ImGui.Button(T("讀取 PMP 選項","Scan PMP options"))){
             localChoices=[];localArchiveSnapshot="";
             try{
                 var path=LocalInput(localArchivePath);using var stream=OpenLocalArchive(path);using var zip=new ZipArchive(stream,ZipArchiveMode.Read);
                 localChoices=LocalModelArchive.Scan(zip);localArchiveSnapshot=path;
+                if(config.LastPmpPath!=localArchivePath){config.LastPmpPath=localArchivePath;pi.SavePluginConfig(config);}
                 localStatus=$"{localChoices.Length} explicit equipment MDL mappings. Options without replacement are not listed; use vanilla preview for those.";
             }catch(Exception ex){localStatus="PMP scan failed: "+ex.Message;}
         }

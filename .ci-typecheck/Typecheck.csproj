@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net9.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><OutputType>Library</OutputType><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup><PackageReference Include="Lumina" Version="5.6.1" /></ItemGroup>
+  <ItemGroup><Compile Include="Stubs.cs" /><Compile Include="../src/Cloth.Core/*.cs" /><Compile Include="../src/XIVClothPhysics/GarmentSkinningSource.cs" /></ItemGroup>
+</Project>

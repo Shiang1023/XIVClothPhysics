@@ -22,13 +22,21 @@ public sealed partial class Plugin {
 
     BodySurfaceSource? CollectBodySkin(int lod,out string status){
         if(lod<0||lod>=liftLods.Length){status="No model loaded";return null;}
-        var skins=liftLods[lod].Meshes.Where(m=>m.Role==MeshRole.Body).ToArray();
-        var usable=skins.Where(m=>m.SkinWeights.Length==m.Points.Length&&m.SkinPalette.Length>0).ToArray();
-        if(skins.Length==0){status=$"LOD{lod}: no skin (body material) mesh in this model";return null;}
-        if(usable.Length==0){status=$"LOD{lod}: {skins.Length} skin meshes but no readable skin weights ({skins[0].SkinStatus})";return null;}
+        // Skin-material meshes, plus leg skin / safety shorts that the automatic
+        // split found inside garment meshes (0.5.34).
+        var parts=new List<(Vector3[] Points,int[] Indices,GarmentSkinning.Influence[][] Weights,string[] Palette)>();var labels=new List<string>();
+        foreach(var m in liftLods[lod].Meshes){
+            if(m.SkinWeights.Length!=m.Points.Length||m.SkinPalette.Length==0)continue;
+            if(m.Role==MeshRole.Body){parts.Add((m.Points,m.Indices,m.SkinWeights,m.SkinPalette));labels.Add($"{m.MeshId}");}
+            else if(m.AutoBody.Length==m.Indices.Length/3&&m.AutoBody.Any(x=>x)){
+                var idx=new List<int>();
+                for(int f=0;f<m.AutoBody.Length;f++)if(m.AutoBody[f]&&!m.SelectedFaces[f])idx.AddRange(m.Indices.AsSpan(3*f,3).ToArray());
+                if(idx.Count>0){parts.Add((m.Points,idx.ToArray(),m.SkinWeights,m.SkinPalette));labels.Add($"{m.MeshId}(auto)");}
+            }
+        }
+        if(parts.Count==0){status=$"LOD{lod}: no skin mesh or auto-detected leg/shorts faces in this model";return null;}
         try{
-            var merged=BodySurfaceSource.Merge(usable.Select(m=>(m.Points,m.Indices,m.SkinWeights,m.SkinPalette)),
-                $"LOD{lod} skin meshes {string.Join(",",usable.Select(m=>m.MeshId))}").LowerBody();
+            var merged=BodySurfaceSource.Merge(parts,$"LOD{lod} skin meshes {string.Join(",",labels)}").LowerBody();
             status=$"{merged.Label}: {merged.Points.Length} v / {merged.FaceCount} tri (lower body)";
             return merged;
         }catch(Exception ex){status="Body skin unusable: "+ex.Message;return null;}

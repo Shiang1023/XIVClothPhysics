@@ -13,6 +13,7 @@ public sealed partial class Plugin {
     // The window draws after Update in the same frame. If it did not draw
     // last frame (collapsed, hidden by GPose), step and publish from here.
     void HeadlessGarmentTick(){
+        FlushProfile();
         if(lastDrawFrame>=frameIndex-1||garment is not {} g||garmentSource is not {} mesh)return;
         try{
             StepGarment();

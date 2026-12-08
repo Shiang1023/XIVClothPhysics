@@ -1157,3 +1157,31 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(cachedGap>.0025f)||!(legacy>.0025f)||pairs==0)throw new Exception($"cached self contact: legacy {legacy}, cached {cachedGap}, pairs {pairs}");
     Console.WriteLine($"PASS cached self contact: min gap {legacy*1000:F1}/{cachedGap*1000:F1} mm, {legacyMs:F2} -> {cachedMs:F2} ms per step, {pairs} pairs");
 }
+{
+    // 0.5.34 (P2): automatic cloth / leg-skin / shorts split from skin weights.
+    var palette=new[]{"j_kosi","j_sk_f_a_l","j_asi_a_l","j_asi_a_r"};
+    var pts=new List<Vector3>();var idx=new List<int>();var ws=new List<GarmentSkinning.Influence[]>();
+    void Ring(float radius,float top,int rows,Func<int,GarmentSkinning.Influence[]> weight,float xOffset=0){
+        int start=pts.Count;const int around=16;
+        for(int j=0;j<rows;j++)for(int i=0;i<around;i++){float a=2*MathF.PI*i/around;pts.Add(new(xOffset+radius*MathF.Cos(a),top-.04f*j,radius*MathF.Sin(a)));ws.Add(weight(j));}
+        for(int j=0;j+1<rows;j++)for(int i=0;i<around;i++){int a=start+j*around+i,b=start+j*around+(i+1)%around;idx.AddRange([a,b,a+around,b,b+around,a+around]);}
+    }
+    // Skirt: waistband row on j_kosi, the rest on a skirt bone.
+    Ring(.16f,0,8,j=>j==0?[new(0,1f)]:[new(0,.2f),new(1,.8f)]);
+    int skirtFaces=idx.Count/3;
+    // Safety shorts (separate island): hip + legs.
+    Ring(.11f,-.02f,4,j=>[new(0,.5f),new(2,.5f)]);
+    int shortsFaces=idx.Count/3-skirtFaces;
+    // Leg skin below (separate island): pure thigh.
+    Ring(.06f,-.2f,5,j=>[new(2,1f)],.07f);
+    var r=GarmentSegmentation.Classify(pts.ToArray(),idx.ToArray(),ws.ToArray(),palette);
+    bool clothOk=Enumerable.Range(0,skirtFaces).All(f=>r.Cloth[f]&&!r.Body[f]);
+    bool shortsOk=Enumerable.Range(skirtFaces,shortsFaces).All(f=>r.Body[f]&&!r.Cloth[f]);
+    bool legOk=Enumerable.Range(skirtFaces+shortsFaces,idx.Count/3-skirtFaces-shortsFaces).All(f=>r.Body[f]&&!r.Cloth[f]);
+    if(!r.HasSkirtBones||!clothOk||!shortsOk||!legOk||r.Islands!=3)throw new Exception($"segmentation: {r.Summary} cloth {clothOk} shorts {shortsOk} leg {legOk}");
+    var none=GarmentSegmentation.Classify(pts.ToArray(),idx.ToArray(),ws.Select(_=>new[]{new GarmentSkinning.Influence(0,1f)}).ToArray(),palette);
+    if(none.HasSkirtBones||none.ClothFaces!=0)throw new Exception("no skirt bones must not select anything");
+    var pins=SkirtFit.WeightPins(palette,ws.ToArray());
+    if(pins==null||!pins[0]||pins[16])throw new Exception("waistband pinned, skirt body free");
+    Console.WriteLine($"PASS automatic garment split: {r.Summary}");
+}

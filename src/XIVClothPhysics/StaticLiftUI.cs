@@ -19,6 +19,8 @@ public sealed partial class Plugin {
         public string[] SkinPalette=[];
         public GarmentSkinning.Influence[][] SkinWeights=[];
         public string SkinStatus="Not supported for this mesh";
+        public bool[] AutoBody=[];
+        public string AutoStatus="";
         public bool CanSelect=>Role is MeshRole.EquipmentCandidate or MeshRole.Cloth || (Role==MeshRole.Unknown&&AllowUnknown);
         public int SelectedFaceCount=>SelectedFaces.Count(x=>x);
         public bool[] VertexMask()=>TriangleRegions.BuildInteriorVertexMask(Points.Length,Indices,SelectedFaces);
@@ -67,6 +69,7 @@ public sealed partial class Plugin {
             liftLods=result.ToArray();liftFileHash=DrawCorrelation.IndexFingerprint(file.Data);
             liftStatus=$"Loaded {lodCount} LODs / {result.Sum(x=>x.Meshes.Length)} supported meshes / {totalFaces} faces. All masks empty.";
             liftMesh=liftLods.SelectMany(x=>x.Meshes).Select(x=>(int?)x.MeshId).FirstOrDefault()??-1;
+            AutoSegmentLoaded();
         }catch(Exception ex){liftStatus="Face analysis failed: "+ex.Message;}
     }
     void DrawStaticLift(){
@@ -95,7 +98,12 @@ public sealed partial class Plugin {
         if(current.Role==MeshRole.Body||current.Role==MeshRole.Rigid)
             ImGui.TextWrapped(T("此 Mesh 依材質規則鎖定，不能匯出變形。","This mesh is locked by material classification and cannot be exported."));
         else if(!current.CanSelect)ImGui.TextWrapped(T("先確認此未知材質不是皮膚，再允許手動選取。","Confirm this unknown material is not skin before enabling selection."));
+        if(current.Role!=MeshRole.Body&&current.SkinWeights.Length==current.Points.Length){
+            if(ImGui.Button(T("自動辨識布料（依裙骨權重）","Auto-detect cloth (skirt-bone weights)"))){AutoSegment(current,true);liftConsent=false;liftSeed=-1;}
+            ImGui.SameLine();
+        }
         if(ImGui.Button(T("選取整個目前 Mesh","Select entire current mesh"))&&current.Role==MeshRole.EquipmentCandidate){Array.Fill(current.SelectedFaces,true);liftConsent=false;liftSeed=-1;}
+        if(current.AutoStatus.Length>0)ImGui.TextWrapped(current.AutoStatus);
         ImGui.TextWrapped(T("一鍵選取只允許裝備材質候選；請確認這個 Mesh 全部是布料。","Whole mesh selection only for equipment-material candidates; review all geometry."));
         if(developerMode||ImGui.CollapsingHeader(T("手動選面與靜態測試","Manual face selection and static test"))){
         if(ImGui.RadioButton(T("選取面","Paint add"),!liftErase))liftErase=false;ImGui.SameLine();if(ImGui.RadioButton(T("擦除面","Paint erase"),liftErase))liftErase=true;

@@ -122,7 +122,7 @@ public sealed partial class Plugin {
                     garmentSkinRender=local;
                     garmentSkinStatus=$"LBS candidate: {local.Length}/{mesh.Points.Length} vertices | max vs rigid {max*1000:F1} mm | welded seam spread {seam*1000:F1} mm";
                     if(garmentSkinPins){
-                        if(mesh.SelectedFaceCount!=mesh.Indices.Length/3)throw new ArgumentException("Dynamic pins require whole cloth mesh");
+                        if(mesh.SelectedFaceCount==0)throw new ArgumentException("Dynamic pins require a cloth selection");
                         if(seam>.02f||max>1f)throw new ArgumentException("Skin target exceeds seam/displacement guard");
                     }
                     garmentSkinNodes=merged;
@@ -188,6 +188,7 @@ public sealed partial class Plugin {
             garmentSource=current;garmentFaces=(bool[])current.SelectedFaces.Clone();
             PrepareBodySurface(current);
             RestartGarment();garmentRun=true;garmentStatus="Running indexed garment XPBD preview";RememberEquipment();
+            SaveProfile(current);
         }catch(Exception ex){garmentStatus="Initialization failed: "+ex.Message;}
     }
     void StepGarment(){
@@ -324,14 +325,14 @@ public sealed partial class Plugin {
             ImGui.SameLine();if(ImGui.Button(T("重置 XPBD","Reset XPBD"))){RestartGarment();}
             }
             if(!developerMode){
-                bool eligible=(current.Role==MeshRole.EquipmentCandidate||current.Role==MeshRole.Cloth)&&current.SelectedFaceCount==current.Indices.Length/3&&current.SkinWeights.Length==current.Points.Length;
+                bool eligible=(current.Role==MeshRole.EquipmentCandidate||current.Role==MeshRole.Cloth)&&current.SelectedFaceCount>0&&current.SkinWeights.Length==current.Points.Length;
                 if(garment==null){
-                    ImGui.TextWrapped(T("請先檢查網格；僅支援完整布料 Mesh，不可包含皮膚、安全褲或襪子。角色須先站立。","Review the mesh first. Whole cloth only, no skin, shorts or stockings. Start with actor standing."));
+                    ImGui.TextWrapped(T("已依裙骨權重自動選取布料（皮膚、安全褲會當成碰撞體）。請在上方預覽確認選取範圍；角色須先站立。","Cloth was auto-selected from skirt-bone weights (skin and shorts become colliders). Check the selection above; start with the actor standing."));
                     if(eligible){
-                        if(ImGui.Button(T("確認整個 Mesh 僅為布料，啟動物理","Confirm whole mesh is cloth and start physics"))){
-                            ApplySimpleGarmentPreset();InitGarment(current);if(garment!=null)editClothSelection=false;
+                        if(ImGui.Button(T("確認選取的布料，啟動物理","Confirm the selected cloth and start physics"))){
+                            ApplySimpleGarmentPreset();ApplySavedProfile();InitGarment(current);if(garment!=null)editClothSelection=false;
                         }
-                    }else ImGui.TextWrapped(T("請選取完整布料 Mesh；部分選面或不支援的蒙皮格式請使用開發者模式。","Select a whole supported cloth mesh; partial masks or unsupported skin formats require developer mode."));
+                    }else ImGui.TextWrapped(T("請先選取布料（自動辨識或手動）；不支援的蒙皮格式請使用開發者模式。","Select cloth first (auto-detect or manual); unsupported skin formats require developer mode."));
                 }else if(eligible&&ImGui.Button(T("套用推薦物理設定","Apply recommended physics settings"))){
                     ApplySimpleGarmentPreset();InitGarment(current);
                 }

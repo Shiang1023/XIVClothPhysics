@@ -10,7 +10,7 @@ public sealed partial class Plugin {
     void CancelC1(string reason){if(c1Clip!=null){c1Clip=null;c1Status=reason;}}
     bool WritebackReady(LiftMesh mesh,GarmentXpbd g)=>c1FreshStep&&garmentRun&&!garmentPureSkin&&!garmentPoseInterrupted&&garmentSkinPins&&garmentSyncPose&&
             garmentMotion==2&&garmentAppliedPose is { } pose&&pose.Render.Length==mesh.Points.Length&&
-            pose.Nodes.Length==g.P.Length&&mesh.SelectedFaceCount==mesh.Indices.Length/3&&
+            pose.Nodes.Length==g.P.Length&&mesh.SelectedFaceCount>0&&
             ReferenceEquals(mesh,garmentSource)&&garmentStatus=="Running indexed garment XPBD preview";
     void DrawC1(LiftMesh mesh,GarmentXpbd g){
         bool ready=WritebackReady(mesh,g);

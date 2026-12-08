@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net9.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><OutputType>Library</OutputType><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup><Compile Include="Stubs.cs" /><Compile Include="../src/Cloth.Core/*.cs" />
+    <Compile Include="../src/XIVClothPhysics/BodySurfaceUI.cs" /><Compile Include="../src/XIVClothPhysics/StabilityUI.cs" /><Compile Include="../src/XIVClothPhysics/FeelUI.cs" />
+    <Compile Include="../src/XIVClothPhysics/ProfileUI.cs" /><Compile Include="../src/XIVClothPhysics/FrameTickUI.cs" /></ItemGroup>
+</Project>

@@ -13,7 +13,7 @@ public sealed partial class Plugin {
             if(!enabled){StopSkirtWrite();skirtWriteStatus="";}
             else try{
                 if(!client.IsGPosing||ResolveGarmentActor() is not {} actor||objects[actor.Key.Index] is not {} target||
-                   !ReferenceEquals(garmentSource,mesh)||mesh.SelectedFaceCount!=mesh.Indices.Length/3)
+                   !ReferenceEquals(garmentSource,mesh)||mesh.SelectedFaceCount==0)
                     throw new InvalidOperationException("請在 GPose 選好 Brio 角色及完整布料 Mesh");
                 if(!mesh.SkinWeights.SelectMany(w=>w).Any(w=>mesh.SkinPalette[w.Bone].StartsWith("j_sk_",StringComparison.Ordinal)))
                     throw new InvalidOperationException("此 Mesh 沒有加權的 j_sk_ 裙骨");

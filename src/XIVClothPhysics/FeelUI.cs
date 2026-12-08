@@ -9,14 +9,16 @@ public sealed partial class Plugin {
     // Everyday controls. Everything else lives under "advanced settings".
     void DrawSimpleFeel(GarmentXpbd g){
         ImGui.Separator();ImGui.TextUnformatted(T("布料手感","Fabric feel"));
-        ImGui.SliderFloat(T("挺度（左軟右硬）","Stiffness (soft - stiff)"),ref garmentSettings.Bend,0,1,"%.2f");
-        ImGui.SliderFloat(T("重量感","Weight"),ref garmentSettings.Gravity,0,20,"%.1f");
-        ImGui.SliderFloat(T("擺動阻尼","Swing damping"),ref garmentSettings.Damping,0,12,"%.1f");
-        ImGui.SliderFloat(T("跟隨動畫程度","Follow animation"),ref garmentGuide.Follow,0,1,"%.2f");
-        if(ImGui.Checkbox(T("與實際身體（Bibo+）碰撞","Collide with actual body (Bibo+)"),ref bodyMeshCollision))ResetPoseSync();
+        bool dirty=ImGui.SliderFloat(T("挺度（左軟右硬）","Stiffness (soft - stiff)"),ref garmentSettings.Bend,0,1,"%.2f");
+        dirty|=ImGui.SliderFloat(T("重量感","Weight"),ref garmentSettings.Gravity,0,20,"%.1f");
+        dirty|=ImGui.SliderFloat(T("擺動阻尼","Swing damping"),ref garmentSettings.Damping,0,12,"%.1f");
+        dirty|=ImGui.SliderFloat(T("跟隨動畫程度","Follow animation"),ref garmentGuide.Follow,0,1,"%.2f");
+        if(ImGui.Checkbox(T("與實際身體（Bibo+）碰撞","Collide with actual body (Bibo+)"),ref bodyMeshCollision)){ResetPoseSync();dirty=true;}
+        if(dirty)MarkProfileDirty();
         garmentSettings.Bend=Math.Clamp(garmentSettings.Bend,0,1);garmentSettings.Gravity=Math.Clamp(garmentSettings.Gravity,0,20);
         garmentSettings.Damping=Math.Clamp(garmentSettings.Damping,0,12);garmentGuide.Follow=Math.Clamp(garmentGuide.Follow,0,1);
         if(bodyMeshCollision)ImGui.TextWrapped(BodyMeshWanted?bodySkinStatus:bodySourceStatus);
+        DrawProfileControls();
     }
 
     void DrawFeelControls(GarmentXpbd g){
@@ -34,7 +36,7 @@ public sealed partial class Plugin {
         if(ImGui.Checkbox(T("12. 依裙骨權重決定固定區（取代腰部高度 20%）","12. Choose pinned waist from skirt-bone weights (instead of top 20% height)"),ref garmentWeightPins)&&garmentSource!=null)InitGarment(garmentSource);
         ImGui.TextWrapped(T($"固定區：{(g.PinsFromOverride?"依權重":"依高度")}，{g.PinnedCount}/{g.P.Length} 個節點（角色身上的黃線）",$"Pins: {(g.PinsFromOverride?"weights":"height")}, {g.PinnedCount}/{g.P.Length} nodes (yellow on the actor)"));
         garmentFeel.Sanitize();
-        if(changed)RebaseGarmentExperiment();
+        if(changed){RebaseGarmentExperiment();MarkProfileDirty();}
         ImGui.TextWrapped($"Inverted {g.Inverted:F2} | tether clamps {g.TetherClamps} | untrapped {bodySurface?.Untrapped??0} | skin-first {(garmentSkinFirst&&BodyMeshWanted?"on":"off")}");
     }
 }

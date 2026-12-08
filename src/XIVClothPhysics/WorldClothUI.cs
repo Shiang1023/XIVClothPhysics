@@ -15,7 +15,7 @@ public sealed partial class Plugin {
         if(!garmentRun||garmentMotion!=2||garmentPureSkin||!garmentSyncPose||!garmentSkinPins||
             !garmentHaveRoot||garmentPoseInterrupted||!ReferenceEquals(mesh,garmentSource)||
             pose?.Scene is not {} scene||pose.Render.Length!=mesh.Points.Length||pose.Nodes.Length!=solver.P.Length||
-            mesh.SelectedFaceCount!=mesh.Indices.Length/3||garmentLastValidPose<0||
+            mesh.SelectedFaceCount==0||garmentLastValidPose<0||
             clock.Elapsed.TotalSeconds-garmentLastValidPose>.25){
             ImGui.TextWrapped(T("等待完整布料的有效角色姿勢。請啟動推薦物理設定。","Waiting for a valid whole-cloth pose. Start with recommended physics."));
             return;

@@ -34,6 +34,7 @@ public sealed partial class Plugin {
     void ResetLiftRegions(){ResetGarmentPreview();liftLods=[];liftFileHash="";liftLod=0;liftMesh=-1;liftSeed=-1;liftConsent=false;liftStatus="Not exported";}
     void PrepareLiftRegions(MdlFile file){
         ResetLiftRegions();
+        loadedVertexBufferSizes=file.FileHeader.VertexBufferSize.ToArray();loadedIndexBufferSizes=file.FileHeader.IndexBufferSize.ToArray();
         try{
             var h=file.FileHeader;int lodCount=Math.Min((int)h.LodCount,Math.Min(file.Lods.Length,3));
             if(lodCount<1||file.Meshes.Length<1||file.Meshes.Length>512)throw new ArgumentException("Unsupported MDL LOD/mesh count");

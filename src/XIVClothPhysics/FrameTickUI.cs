@@ -46,7 +46,7 @@ public sealed partial class Plugin {
         if(garmentEquipPath.Length==0){garmentEquipPath=path;garmentEquipActor=actor.Key.Address;return;}
         garmentEquipActor=actor.Key.Address;
         if(path==garmentEquipPath)return;
-        garmentRun=false;StopSkirtWrite();
+        garmentRun=false;StopSkirtWrite();GpuRestore(T("裝備變更","equipment changed"));
         garmentEquipStatus=T($"偵測到裝備變更（{garmentEquipPath} → {path}），已暫停。請重新讀取衣物模型。",$"Equipment changed ({garmentEquipPath} -> {path}); paused. Load the garment model again.");
         garmentStatus=garmentEquipStatus;
     }

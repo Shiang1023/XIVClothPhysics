@@ -66,6 +66,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         double now=clock.Elapsed.TotalSeconds,raw=now-lastTime,elapsed=Math.Clamp(raw,0,.05);lastTime=now;
         if(raw>0&&raw<1)frameMs=frameMs==0?raw*1000:frameMs*.9+raw*100;
         if(!open||!client.IsGPosing)StopSkirtWrite();
+        GpuWatch();
         if(!open){haveSample=false;accumulator=0;bones.Clear();bodyReady=false;capsules.Clear();solverMs=0;substeps=0;return;}
         HeadlessGarmentTick();
         try {
@@ -103,7 +104,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.45 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
+    void Draw(){if(!open||HiddenByGame)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.46 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
         ImGui.Checkbox(T("開發者模式（完整參數與診斷）","Developer mode (all settings and diagnostics)"),ref developerMode);
         ImGui.SameLine();ImGui.Checkbox("English UI",ref english);
         bool showGpose=config.ShowDuringGpose;
@@ -213,5 +214,5 @@ public sealed partial class Plugin : IDalamudPlugin {
         }
         ImGui.TextWrapped(T("此骨架為模型空間；骨骼模式可驅動預覽碰撞體，不修改角色衣物。","Model-space snapshot; skeleton mode drives preview colliders, not equipment."));
     }
-    public void Dispose(){StopSkirtWrite();framework.Update-=Update;pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Show;pi.UiBuilder.OpenMainUi-=Show;commands.RemoveHandler("/xivcloth");}
+    public void Dispose(){StopSkirtWrite();GpuRestore("plugin unloaded");if(gpuDrawRegistered)pi.UiBuilder.Draw-=GpuFrame;framework.Update-=Update;pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Show;pi.UiBuilder.OpenMainUi-=Show;commands.RemoveHandler("/xivcloth");}
 }

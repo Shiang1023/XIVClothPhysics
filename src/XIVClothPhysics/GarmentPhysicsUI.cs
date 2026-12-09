@@ -427,7 +427,6 @@ public sealed partial class Plugin {
             }
             DrawFeelControls(g);
             DrawFrameTickControls(g);
-            DrawVertexBufferProbe();
             DrawStabilityControls(g);
             DrawBodySurfaceControls(g);
             if(ImGui.CollapsingHeader(T("骨骼蒙皮與動畫導引","Skinning and animation guide"))){

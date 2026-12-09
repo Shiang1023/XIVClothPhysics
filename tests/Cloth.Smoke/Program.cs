@@ -1249,3 +1249,38 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(favoured>even+.01f&&favoured>.05f))throw new Exception($"weighted fit: even {even}, favoured {favoured}");
     Console.WriteLine($"PASS weighted skirt fit: {even*1000:F0} -> {favoured*1000:F0} mm toward the prioritised vertex");
 }
+{
+    // 0.5.46: GPU vertex patch round trip (Float3 and Half4), alignment, gpuFlareOut.
+    if(GpuVertexPatch.Aligned(30888)!=30976||GpuVertexPatch.Aligned(10000)!=10112||!GpuVertexPatch.MatchesLod(19840,19840)||GpuVertexPatch.MatchesLod(30976,30000))
+        throw new Exception("GPU buffer size alignment");
+    var gpuPoints=new[]{new Vector3(.1f,0,0),new Vector3(-.1f,-.3f,0),new Vector3(0,-.3f,.1f)};
+    foreach(int gpuType in new[]{2,14}){
+        int gpuStride=gpuType==2?20:16,gpuOffset=4,gpuStart=8;
+        var gpuBytes=new byte[gpuStart+gpuStride*gpuPoints.Length+64];Array.Fill(gpuBytes,(byte)0xAB);
+        var gpuOriginal=(byte[])gpuBytes.Clone();
+        var gpuMask=new[]{true,false,true};
+        int gpuChanged=GpuVertexPatch.WritePositions(gpuBytes,gpuStart,gpuStride,gpuOffset,gpuType,gpuPoints,gpuMask);
+        if(gpuChanged!=2)throw new Exception("GPU patch count");
+        for(int gpuI=0;gpuI<gpuPoints.Length;gpuI++){
+            if(!gpuMask[gpuI])continue;
+            var gpuBack=GpuVertexPatch.ReadPosition(gpuBytes,gpuStart,gpuStride,gpuOffset,gpuType,gpuI);
+            if(Vector3.Distance(gpuBack,gpuPoints[gpuI])>.001f)throw new Exception($"GPU patch round trip type {gpuType}: {gpuBack} vs {gpuPoints[gpuI]}");
+        }
+        // Untouched vertex and all non-position bytes stay identical.
+        int gpuWidth=gpuType==2?4:2;
+        for(int gpuB=0;gpuB<gpuBytes.Length;gpuB++){
+            int gpuRel=gpuB-gpuStart,gpuV=gpuRel>=0?gpuRel/gpuStride:-1,gpuInside=gpuRel>=0?gpuRel%gpuStride:-1;
+            bool gpuIsPos=gpuV>=0&&gpuV<gpuPoints.Length&&gpuMask[gpuV]&&gpuInside>=gpuOffset&&gpuInside<gpuOffset+3*gpuWidth;
+            if(!gpuIsPos&&gpuBytes[gpuB]!=gpuOriginal[gpuB])throw new Exception($"GPU patch touched byte {gpuB} (type {gpuType})");
+        }
+        if(GpuVertexPatch.FirstMismatch(gpuOriginal,gpuOriginal.AsSpan(0,40))!=-1||GpuVertexPatch.FirstMismatch(gpuBytes,gpuOriginal)<0)throw new Exception("GPU mismatch check");
+        bool gpuThrew=false;try{GpuVertexPatch.WritePositions(gpuBytes.AsSpan(0,30),gpuStart,gpuStride,gpuOffset,gpuType,gpuPoints);}catch(ArgumentException){gpuThrew=true;}
+        if(!gpuThrew)throw new Exception("GPU patch must refuse out-of-range writes");
+    }
+    var gpuFlareOut=GpuVertexPatch.Flare(gpuPoints,[true,true,true],.05f);
+    if(Vector3.Distance(gpuFlareOut[0],gpuPoints[0])>1e-5f)throw new Exception("flare must keep the top fixed");
+    var gpuHem=new Vector2(0,1f/30);
+    float gpuBefore=Vector2.Distance(new(gpuPoints[1].X,gpuPoints[1].Z),gpuHem),gpuAfter=Vector2.Distance(new(gpuFlareOut[1].X,gpuFlareOut[1].Z),gpuHem);
+    if(!(MathF.Abs(gpuAfter-gpuBefore-.05f)<1e-4f&&gpuFlareOut[1].Y==gpuPoints[1].Y))throw new Exception($"flare at the hem: {gpuBefore} -> {gpuAfter}");
+    Console.WriteLine("PASS GPU vertex patch: Float3/Half4 round trip, untouched bytes, bounds, flare");
+}

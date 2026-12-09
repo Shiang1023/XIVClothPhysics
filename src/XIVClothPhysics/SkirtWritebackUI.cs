@@ -16,6 +16,7 @@ public sealed partial class Plugin {
         if(ImGui.Checkbox(T("將 XPBD 寫回 Brio 角色裙骨","Apply XPBD to Brio actor skirt bones"),ref enabled)){
             if(!enabled){StopSkirtWrite();skirtWriteStatus="";}
             else try{
+                GpuFollowOff();
                 if(!client.IsGPosing||ResolveGarmentActor() is not {} actor||objects[actor.Key.Index] is not {} target||
                    !ReferenceEquals(garmentSource,mesh)||mesh.SelectedFaceCount==0)
                     throw new InvalidOperationException("請在 GPose 選好 Brio 角色及完整布料 Mesh");
@@ -43,6 +44,7 @@ public sealed partial class Plugin {
     }
     // Non-UI part; also called from the frame update when the window is not drawn.
     void PublishSkirtWrite(LiftMesh mesh,GarmentXpbd solver,bool fresh){
+        PublishGpuVertices(mesh,solver,fresh);
         if(skirtLayer is {} layer){
             if(layer.Error is {} error){StopSkirtWrite();skirtWriteStatus=error;}
             else if(fresh&&clock.Elapsed.TotalSeconds>=nextSkirtWrite&&garmentAppliedPose is {} pose){

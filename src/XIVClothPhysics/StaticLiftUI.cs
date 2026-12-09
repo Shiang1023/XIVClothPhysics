@@ -31,10 +31,11 @@ public sealed partial class Plugin {
     float liftAmount=.10f,liftYaw,liftPitch,liftAngle=30;
     bool liftConsent,liftIsolate,liftErase;
     int liftLod,liftMesh=-1,liftSeed=-1;
-    void ResetLiftRegions(){ResetGarmentPreview();liftLods=[];liftFileHash="";liftLod=0;liftMesh=-1;liftSeed=-1;liftConsent=false;liftStatus="Not exported";}
+    void ResetLiftRegions(){GpuRestore(T("載入了其他模型","another model was loaded"));ResetGarmentPreview();liftLods=[];liftFileHash="";liftLod=0;liftMesh=-1;liftSeed=-1;liftConsent=false;liftStatus="Not exported";}
     void PrepareLiftRegions(MdlFile file){
         ResetLiftRegions();
         loadedVertexBufferSizes=file.FileHeader.VertexBufferSize.ToArray();loadedIndexBufferSizes=file.FileHeader.IndexBufferSize.ToArray();
+        RememberLodVertexData(file);
         try{
             var h=file.FileHeader;int lodCount=Math.Min((int)h.LodCount,Math.Min(file.Lods.Length,3));
             if(lodCount<1||file.Meshes.Length<1||file.Meshes.Length>512)throw new ArgumentException("Unsupported MDL LOD/mesh count");

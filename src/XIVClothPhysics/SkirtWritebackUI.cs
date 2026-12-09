@@ -32,7 +32,7 @@ public sealed partial class Plugin {
         }
         PublishSkirtWrite(mesh,solver,fresh);
         if(skirtWriteStatus.Length>0)ImGui.TextWrapped(skirtWriteStatus);
-        if(ImGui.Checkbox(T("以旋轉擬合裙骨（實驗，0.5.41）：裙片以腰為軸張開，而不是整片平移","Fit skirt bones with rotation (experimental, 0.5.41): panels hinge at the waist instead of sliding"),ref skirtRotationFit))nextSkirtWrite=0;
+        if(ImGui.Checkbox(T("以旋轉擬合裙骨（實驗，目前不建議開啟：Brio 的旋轉套用方式尚未確認，實測反而增加抖動與穿模）","Fit skirt bones with rotation (experimental, not recommended yet: Brio's rotation handling is unconfirmed and it added jitter in testing)"),ref skirtRotationFit))nextSkirtWrite=0;
         if(skirtRotationFit){
             ImGui.Checkbox(T("旋轉以骨骼本地座標套用（裙子轉向怪異時切換這個）","Apply rotation in the bone's local frame (toggle if the skirt turns the wrong way)"),ref skirtLocalRotation);
             if(skirtLayer is {} l&&!l.RotationSupported)ImGui.TextWrapped(T("這版 Brio 不支援旋轉寫入，只會套用平移。","This Brio build does not accept rotations; translations only."));

@@ -2,7 +2,7 @@
   "Author": "Shiang1023",
   "Name": "XIV Cloth Physics - Preview",
   "InternalName": "XIVClothPhysics",
-  "AssemblyVersion": "0.5.46.0",
+  "AssemblyVersion": "0.5.47.0",
   "DalamudApiLevel": 13,
   "ApplicableVersion": "any",
   "Punchline": "Garment XPBD capsule and particle collision preview",

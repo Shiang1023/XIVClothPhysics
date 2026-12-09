@@ -1284,3 +1284,29 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(MathF.Abs(gpuAfter-gpuBefore-.05f)<1e-4f&&gpuFlareOut[1].Y==gpuPoints[1].Y))throw new Exception($"flare at the hem: {gpuBefore} -> {gpuAfter}");
     Console.WriteLine("PASS GPU vertex patch: Float3/Half4 round trip, untouched bytes, bounds, flare");
 }
+{
+    // 0.5.47: followers take the inverse-distance blend of nearby solver vertices.
+    var folSources=new[]{new Vector3(0,0,0),new Vector3(.1f,0,0),new Vector3(5,0,0)};
+    var folTargets=new[]{new Vector3(.01f,0,0),new Vector3(3,0,0),new Vector3(.05f,0,0)};
+    var folMap=GpuVertexPatch.BuildFollowers(folSources,folTargets,[true,true,false],.08f,4);
+    if(folMap[0] is not {} folNear||folMap[1]!=null||folMap[2]!=null||folNear.Sources.Length!=1||folNear.Sources[0]!=0)throw new Exception("follower search");
+    var folDelta=new[]{new Vector3(0,.02f,0),new Vector3(0,.04f,0),Vector3.Zero};
+    var folWide=GpuVertexPatch.BuildFollowers(folSources,[new Vector3(.05f,0,0)],[true],.2f,4)[0]!.Value;
+    var folMid=GpuVertexPatch.Blend(folWide,folDelta);
+    if(MathF.Abs(folMid.Y-.03f)>1e-4f)throw new Exception($"follower blend midway: {folMid}");
+    var folMasked=GpuVertexPatch.BuildFollowers(folSources,[new Vector3(.01f,0,0)],[true],.2f,4,[false,true,true])[0]!.Value;
+    if(folMasked.Sources.Contains(0))throw new Exception("follower source mask");
+    // A wide triangle straddling a "thigh" (sphere r=.07 at the origin): vertices outside, centre inside.
+    var pushPoints=new[]{new Vector3(-.1f,0,.03f),new Vector3(.1f,0,.03f),new Vector3(0,.1f,.03f)};
+    var pushRest=new[]{new Vector3(-.1f,0,.2f),new Vector3(.1f,0,.2f),new Vector3(0,.1f,.2f)};
+    GpuVertexPatch.SkinProbe sphereProbe=(Vector3 p,out float signed,out Vector3 normal)=>{
+        float l=p.Length();normal=l>1e-6f?p/l:Vector3.UnitZ;signed=l-.07f;return l<.15f;};
+    int pushCount=GpuVertexPatch.PushFacesOut(pushPoints,pushRest,[0,1,2],[true,true,true],sphereProbe,.003f,out float pushMax,4);
+    var pushCentre=(pushPoints[0]+pushPoints[1]+pushPoints[2])/3;
+    if(pushCount!=3||!(pushCentre.Length()>=.07f))throw new Exception($"face push: {pushCount} pushed, centre depth {pushCentre.Length()-.07f}");
+    // Modelled clipping (rest already as deep) is tolerated.
+    var keepPoints=new[]{new Vector3(-.1f,0,.03f),new Vector3(.1f,0,.03f),new Vector3(0,.1f,.03f)};
+    int keepCount=GpuVertexPatch.PushFacesOut(keepPoints,(Vector3[])keepPoints.Clone(),[0,1,2],[true,true,true],sphereProbe,.003f,out _);
+    if(keepCount!=0)throw new Exception("face push must tolerate authored clipping");
+    Console.WriteLine($"PASS GPU followers and face push: straddling face lifted {pushMax*1000:F0} mm");
+}

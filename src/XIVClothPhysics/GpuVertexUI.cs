@@ -38,7 +38,7 @@ public sealed partial class Plugin {
             if(gpuSwap is not {} swap)return;
             bool ok;
             try{ok=swap.Restore();}catch(Exception ex){ok=false;reason+=" | "+ex.GetBaseException().Message;}
-            gpuSwap=null;gpuPending=null;gpuFollow=false;gpuPulse=false;gpuMesh=null;
+            gpuSwap=null;gpuPending=null;gpuFollow=false;gpuPulse=false;gpuMesh=null;gpuFollowBuiltFor=null;gpuFollowGroups=[];gpuFollowerDelta=[];
             gpuStatus=(ok?T("已還原遊戲原本的頂點緩衝：","Restored the game's own vertex buffer: "):T("模型已被遊戲重新載入，只釋放了外掛的複本：","The game reloaded the model; only the plugin's copy was released: "))+reason;
         }
         ForceUiDraw(false);
@@ -77,6 +77,43 @@ public sealed partial class Plugin {
         gpuFollow=false;gpuFollowStatus="";
         if(gpuSwap is {} swap)Volatile.Write(ref gpuPending,swap.Baseline);
     }
+    // 0.5.47: everything else of the skirt that must move with the solver.
+    sealed record GpuFollowGroup(LiftMesh Mesh,GpuVertexPatch.Follow?[] Map,bool[] Moved,int Count);
+    GpuFollowGroup[] gpuFollowGroups=[];
+    GpuVertexPatch.Follow?[] gpuSelfFollow=[];
+    Vector3[][] gpuFollowerDelta=[];
+    LiftMesh? gpuFollowBuiltFor;
+    string gpuFollowerSummary="",gpuPushStatus="";
+    bool gpuFollowers=true,gpuFacePush=true,gpuShowFollowers=true;
+    float gpuFaceGap=.003f;
+    static float GpuSkirtWeight(LiftMesh m,int v){
+        float sum=0;
+        foreach(var w in m.SkinWeights[v])if(w.Bone>=0&&w.Bone<m.SkinPalette.Length&&m.SkinPalette[w.Bone].StartsWith("j_sk_",StringComparison.Ordinal))sum+=w.Weight;
+        return sum;
+    }
+    void BuildGpuFollowers(LiftMesh sim){
+        gpuFollowBuiltFor=sim;gpuFollowGroups=[];gpuSelfFollow=[];gpuFollowerDelta=[];
+        if(sim.SkinWeights.Length!=sim.Points.Length){gpuFollowerSummary=T("這個 Mesh 沒有蒙皮權重，無法找跟隨頂點","No skin weights on this mesh; no followers");return;}
+        // Same mesh: vertices no face uses (shape-key copies are stored this way).
+        var referenced=new bool[sim.Points.Length];foreach(int i in sim.Indices)referenced[i]=true;
+        var selfEligible=new bool[sim.Points.Length];int selfCount=0;
+        for(int v=0;v<referenced.Length;v++)if(!referenced[v]&&GpuSkirtWeight(sim,v)>=.1f){selfEligible[v]=true;selfCount++;}
+        gpuSelfFollow=GpuVertexPatch.BuildFollowers(sim.Points,sim.Points,selfEligible,sourceMask:referenced);
+        int self=gpuSelfFollow.Count(x=>x!=null),far=selfCount-self;
+        var groups=new List<GpuFollowGroup>();var parts=new List<string>();
+        foreach(var m in liftLods.FirstOrDefault(x=>x.Index==sim.Lod)?.Meshes??[]){
+            if(ReferenceEquals(m,sim)||m.Role==MeshRole.Body||m.SkinWeights.Length!=m.Points.Length)continue;
+            var ok=new bool[m.Points.Length];int n=0;
+            for(int v=0;v<ok.Length;v++)if(GpuSkirtWeight(m,v)>=.1f){ok[v]=true;n++;}
+            if(n==0)continue;
+            var map=GpuVertexPatch.BuildFollowers(sim.Points,m.Points,ok);
+            int got=map.Count(x=>x!=null);far+=n-got;
+            if(got>0){groups.Add(new(m,map,map.Select(x=>x!=null).ToArray(),got));parts.Add($"Mesh {m.MeshId} {got}");}
+        }
+        gpuFollowGroups=groups.ToArray();gpuFollowerDelta=new Vector3[gpuFollowGroups.Length][];
+        gpuFollowerSummary=T($"跟隨頂點：同 Mesh 未連線（形狀鍵等）{self}｜其他含裙骨權重的 Mesh：{(parts.Count>0?string.Join("、",parts):"無")}｜離物理頂點太遠而沒跟：{far}",
+            $"Followers: unconnected in this mesh (shape keys etc.) {self} | other skirt-weighted meshes: {(parts.Count>0?string.Join(", ",parts):"none")} | too far to follow: {far}");
+    }
     // Called with every skirt publish (window or background tick).
     void PublishGpuVertices(LiftMesh mesh,GarmentXpbd solver,bool fresh){
         if(!gpuFollow||gpuSwap is not {} swap)return;
@@ -84,22 +121,76 @@ public sealed partial class Plugin {
         if(!garmentRun){Volatile.Write(ref gpuPending,swap.Baseline);gpuFollowStatus=T("物理已暫停：顯示原本形狀","Physics paused: original shape");return;}
         if(!fresh||garmentAppliedPose is not {} pose||pose.Render.Length!=mesh.Points.Length)return;   // keep the last shape
         try{
-            var delta=new Vector3[mesh.Points.Length];var moved=new bool[delta.Length];
-            for(int i=0;i<delta.Length;i++){
-                if(solver.IsPinned(i))continue;
-                delta[i]=Vector3.Transform(solver.LocalVertex(i)-pose.Render[i],pose.Pelvis);moved[i]=true;
+            if(gpuFollowers&&!ReferenceEquals(gpuFollowBuiltFor,mesh))BuildGpuFollowers(mesh);
+            int count=mesh.Points.Length;
+            var local=new Vector3[count];var movable=new bool[count];
+            for(int i=0;i<count;i++){
+                if(solver.IsPinned(i)){local[i]=pose.Render[i];continue;}
+                local[i]=solver.LocalVertex(i);movable[i]=true;
             }
+            gpuPushStatus="";
+            if(gpuFacePush&&BodyMeshWanted&&bodySurface is {ActiveFaces:>0} surface){
+                var toLocal=Quaternion.Conjugate(garmentRotation);
+                GpuVertexPatch.SkinProbe probe=(Vector3 p,out float signed,out Vector3 normal)=>{
+                    normal=default;signed=0;
+                    var world=Cloth.World(p,garmentOrigin,garmentRotation);
+                    if(!surface.Query(world,.08f,out int face,out _))return false;
+                    surface.Evaluate(world,face,out _,out var skinNormal,out _,out signed);
+                    normal=Vector3.Transform(skinNormal,toLocal);return true;
+                };
+                int pushed=GpuVertexPatch.PushFacesOut(local,pose.Render,mesh.Indices,movable,probe,garmentSettings.Gap+gpuFaceGap,out float maxPush);
+                gpuPushStatus=T($"｜三角面推出：{pushed} 個頂點，最多 {maxPush*1000:F0} mm",$" | face push: {pushed} vertices, max {maxPush*1000:F0} mm");
+            }
+            var delta=new Vector3[count];var moved=new bool[count];
+            for(int i=0;i<count;i++)if(movable[i]){delta[i]=Vector3.Transform(local[i]-pose.Render[i],pose.Pelvis);moved[i]=true;}
+            if(gpuFollowers&&gpuSelfFollow.Length==count)
+                for(int v=0;v<count;v++)if(gpuSelfFollow[v] is {} f){delta[v]=GpuVertexPatch.Blend(f,delta);moved[v]=true;}
             var offsets=GarmentSkinning.BindOffsets(delta,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent);
-            var bind=new Vector3[delta.Length];float worst=0;
-            for(int i=0;i<bind.Length;i++){bind[i]=mesh.Points[i]+offsets[i];worst=Math.Max(worst,offsets[i].Length());}
+            var bind=new Vector3[count];float worst=0;
+            for(int i=0;i<count;i++){bind[i]=mesh.Points[i]+offsets[i];worst=Math.Max(worst,offsets[i].Length());}
             var bytes=(byte[])swap.Baseline.Clone();
             int n=GpuVertexPatch.WritePositions(bytes,mesh.VertexOffset,mesh.Stride,mesh.PositionOffset,mesh.Type,bind,moved);
+            int others=0,failed=0;
+            if(gpuFollowers)for(int g=0;g<gpuFollowGroups.Length;g++){
+                var group=gpuFollowGroups[g];var m=group.Mesh;
+                var fd=new Vector3[m.Points.Length];
+                for(int v=0;v<fd.Length;v++)if(group.Map[v] is {} f)fd[v]=GpuVertexPatch.Blend(f,delta);
+                try{
+                    var off=GarmentSkinning.BindOffsets(fd,m.SkinWeights,m.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent);
+                    var b=new Vector3[fd.Length];for(int v=0;v<b.Length;v++)b[v]=m.Points[v]+off[v];
+                    others+=GpuVertexPatch.WritePositions(bytes,m.VertexOffset,m.Stride,m.PositionOffset,m.Type,b,group.Moved);
+                    gpuFollowerDelta[g]=fd;
+                }catch(ArgumentException){failed++;gpuFollowerDelta[g]=[];}
+            }
             Volatile.Write(ref gpuPending,bytes);gpuFollowFrames++;
-            gpuFollowStatus=T($"跟隨物理：{n} 個頂點｜最大位移 {worst*100:F1} cm｜已更新 {gpuFollowFrames} 次",$"Following physics: {n} vertices | max offset {worst*100:F1} cm | {gpuFollowFrames} updates");
+            gpuFollowStatus=T($"跟隨物理：{n} 個頂點＋跟隨 {others}{(failed>0?$"（{failed} 個 Mesh 失敗）":"")}｜最大位移 {worst*100:F1} cm｜已更新 {gpuFollowFrames} 次",
+                $"Following physics: {n} vertices + {others} followers{(failed>0?$" ({failed} meshes failed)":"")} | max offset {worst*100:F1} cm | {gpuFollowFrames} updates")+gpuPushStatus;
         }catch(Exception ex){gpuFollowStatus=T("這一幀略過：","Frame skipped: ")+ex.GetBaseException().Message;}
     }
+    // Purple: the other geometry moved with the solver (drawn with the window's wireframe).
+    void DrawGpuFollowerOverlay(Matrix4x4 modelToWorld){
+        if(!gpuFollow||!gpuFollowers||!gpuShowFollowers||gpuFollowGroups.Length==0||garmentBoneProbe.SkinReference.Length==0)return;
+        var drawList=ImGui.GetBackgroundDrawList(ImGui.GetMainViewport());int budget=3000;
+        for(int g=0;g<gpuFollowGroups.Length&&g<gpuFollowerDelta.Length;g++){
+            var group=gpuFollowGroups[g];var m=group.Mesh;var fd=gpuFollowerDelta[g];
+            if(fd==null||fd.Length!=m.Points.Length)continue;
+            Vector3[] skinned;var valid=new bool[m.Points.Length];
+            try{skinned=GarmentSkinning.SkinTolerant(m.Points,m.SkinWeights,m.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,valid,out _);}catch(ArgumentException){continue;}
+            var screen=new Vector2[m.Points.Length];var state=new byte[m.Points.Length];
+            bool P(int v){
+                if(state[v]==0){var w=Vector3.Transform(skinned[v]+fd[v],modelToWorld);state[v]=(byte)(valid[v]&&float.IsFinite(w.LengthSquared())&&gameGui.WorldToScreen(w,out screen[v])?1:2);}
+                return state[v]==1;
+            }
+            for(int f=0;f+2<m.Indices.Length&&budget>0;f+=3){
+                int a=m.Indices[f],b=m.Indices[f+1],c=m.Indices[f+2];
+                if(!group.Moved[a]&&!group.Moved[b]&&!group.Moved[c])continue;
+                if(!P(a)||!P(b)||!P(c))continue;
+                drawList.AddTriangle(screen[a],screen[b],screen[c],0xC0FF60E0u,1);budget--;
+            }
+        }
+    }
     void DrawGpuVertexControls(LiftMesh mesh){
-        if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.46）","P3: rewrite the real skirt's vertices (experimental, 0.5.46)")))return;
+        if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.47）","P3: rewrite the real skirt's vertices (experimental, 0.5.47)")))return;
         EnsureGpuDraw();
         ImGui.TextWrapped(T("不再透過 12 根裙骨，而是把物理結果直接寫進遊戲的頂點緩衝，讓實際裙子照綠線變形。遊戲原本的緩衝不能改，所以先換成一份可寫的複本；隨時可以還原。",
             "Instead of the 12 skirt bones, the physics result is written straight into the game's vertex buffer so the real skirt follows the green wireframe. The game's buffer is read-only, so it is swapped for a writable copy; restore at any time."));
@@ -140,10 +231,23 @@ public sealed partial class Plugin {
             if(ImGui.Checkbox(T("步驟 4：實際裙子跟隨物理（取代 Brio 裙骨寫回）","Step 4: real skirt follows the physics (replaces Brio skirt bones)"),ref follow)){
                 if(follow){
                     if(!ReferenceEquals(mesh,garmentSource)||mesh.Lod!=swap.Lod)gpuFollowStatus=T("請先用這個 Mesh 啟動物理","Start the physics on this mesh first");
-                    else{StopSkirtWrite();skirtWriteStatus="";gpuPulse=false;gpuFollow=true;gpuFollowFrames=0;gpuFollowStatus=T("等待物理更新…","Waiting for a physics step…");}
+                    else{StopSkirtWrite();skirtWriteStatus="";gpuPulse=false;gpuFollow=true;gpuFollowFrames=0;gpuFollowBuiltFor=null;gpuFollowStatus=T("等待物理更新…","Waiting for a physics step…");}
                 }else GpuFollowOff();
             }
             if(gpuFollow&&gpuFollowStatus.Length>0)ImGui.TextWrapped(gpuFollowStatus);
+            if(gpuFollow){
+                if(ImGui.Checkbox(T("A. 物理沒有模擬到的裙子部分（內層、裙擺厚度、形狀鍵、其他 Mesh）跟著最近的物理頂點走","A. Skirt parts the solver does not own (inner layer, hem thickness, shape keys, other meshes) follow the nearest solver vertices"),ref gpuFollowers))gpuFollowBuiltFor=null;
+                if(gpuFollowers){
+                    if(gpuFollowerSummary.Length>0)ImGui.TextWrapped(gpuFollowerSummary);
+                    ImGui.Checkbox(T("顯示這些跟隨的部分（紫線，需開啟下方的即時線框）","Show the followers (purple; needs the live wireframe below)"),ref gpuShowFollowers);
+                }
+                ImGui.Checkbox(T("B. 寫入前檢查三角面中心與邊的中點，切進身體的地方往外推","B. Before writing, check face centres and edge midpoints; push out where a face cuts into the body"),ref gpuFacePush);
+                if(gpuFacePush){
+                    float mm=gpuFaceGap*1000;
+                    if(ImGui.SliderFloat(T("B 的額外間距 (mm)","Extra gap for B (mm)"),ref mm,0,15,"%.0f"))gpuFaceGap=Math.Clamp(mm,0,15)/1000;
+                    if(!BodyMeshWanted)ImGui.TextWrapped(T("B 需要「與實際身體（Bibo+）碰撞」。","B needs body (Bibo+) collision."));
+                }
+            }
             if(gpuFollow)ImGui.TextWrapped(T("需要「推薦物理設定」（蒙皮動態固定點＋姿勢同步）。Brio 裙骨寫回會自動關閉，兩者不能同時開。",
                 "Needs the recommended physics (skinned pins + pose sync). Brio skirt-bone writeback is turned off; the two cannot run together."));
             if(ImGui.Button(T("還原遊戲原本的緩衝","Restore the game's buffer")))GpuRestore(T("手動","manual"));

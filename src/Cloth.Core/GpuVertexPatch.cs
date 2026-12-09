@@ -64,4 +64,68 @@ public static class GpuVertexPatch {
         }
         return result;
     }
+    // 0.5.47: vertices the solver does not own (inner layer, hem thickness,
+    // shape-key copies, other skirt meshes) follow the nearest solver
+    // vertices in bind space, inverse-distance weighted.
+    public readonly record struct Follow(int[] Sources,float[] Weights);
+    public static Follow?[] BuildFollowers(Vector3[] sources,Vector3[] targets,bool[] eligible,float radius=.08f,int k=4,bool[]? sourceMask=null){
+        if(eligible.Length!=targets.Length||k<1||k>8||sourceMask!=null&&sourceMask.Length!=sources.Length)throw new ArgumentException("Follower input mismatch");
+        var result=new Follow?[targets.Length];float r2=radius*radius;
+        Span<int> best=stackalloc int[8];Span<float> bestD=stackalloc float[8];
+        for(int t=0;t<targets.Length;t++){
+            if(!eligible[t])continue;
+            int n=0;
+            for(int s=0;s<sources.Length;s++){
+                if(sourceMask!=null&&!sourceMask[s])continue;
+                float d=Vector3.DistanceSquared(targets[t],sources[s]);
+                if(d>r2||n==k&&d>=bestD[n-1])continue;
+                int at=n<k?n++:k-1;
+                while(at>0&&bestD[at-1]>d){best[at]=best[at-1];bestD[at]=bestD[at-1];at--;}
+                best[at]=s;bestD[at]=d;
+            }
+            if(n==0)continue;
+            var ids=new int[n];var w=new float[n];float sum=0;
+            for(int i=0;i<n;i++){ids[i]=best[i];float d=MathF.Sqrt(bestD[i])+.01f;w[i]=1/(d*d);sum+=w[i];}
+            for(int i=0;i<n;i++)w[i]/=sum;
+            result[t]=new(ids,w);
+        }
+        return result;
+    }
+    public static Vector3 Blend(Follow f,Vector3[] delta){var v=Vector3.Zero;for(int i=0;i<f.Sources.Length;i++)v+=delta[f.Sources[i]]*f.Weights[i];return v;}
+    // 0.5.47: the solver keeps vertices out of the body, but a large triangle
+    // can still cut through a thigh between its vertices. Face centres and
+    // edge midpoints are checked too; where one is inside the skin (deeper
+    // than the same spot of the unsimulated skirt, so modelled clipping is
+    // tolerated) its movable vertices are pushed out along the skin normal.
+    public delegate bool SkinProbe(Vector3 p,out float signed,out Vector3 normal);
+    public static int PushFacesOut(Vector3[] current,Vector3[] rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2){
+        if(rest.Length!=current.Length||movable.Length!=current.Length||indices.Length%3!=0)throw new ArgumentException("Face push input mismatch");
+        maxPush=0;var pushed=new bool[current.Length];
+        var len=new float[current.Length];var vec=new Vector3[current.Length];
+        Span<int> verts=stackalloc int[3];
+        for(int iteration=0;iteration<iterations;iteration++){
+            Array.Clear(len);bool any=false;
+            for(int f=0;f<indices.Length;f+=3){
+                int a=indices[f],b=indices[f+1],c=indices[f+2];
+                if(!movable[a]&&!movable[b]&&!movable[c])continue;
+                for(int sample=0;sample<4;sample++){
+                    int count;Vector3 p,q;
+                    switch(sample){
+                        case 0:p=(current[a]+current[b]+current[c])/3;q=(rest[a]+rest[b]+rest[c])/3;verts[0]=a;verts[1]=b;verts[2]=c;count=3;break;
+                        case 1:p=(current[a]+current[b])/2;q=(rest[a]+rest[b])/2;verts[0]=a;verts[1]=b;count=2;break;
+                        case 2:p=(current[b]+current[c])/2;q=(rest[b]+rest[c])/2;verts[0]=b;verts[1]=c;count=2;break;
+                        default:p=(current[c]+current[a])/2;q=(rest[c]+rest[a])/2;verts[0]=c;verts[1]=a;count=2;break;
+                    }
+                    if(!probe(p,out float signed,out var normal)||signed>=gap)continue;
+                    float allowed=gap;
+                    if(probe(q,out float restSigned,out _))allowed=Math.Min(gap,restSigned);
+                    float lift=allowed-signed;if(lift<=1e-4f)continue;
+                    for(int i=0;i<count;i++){int v=verts[i];if(movable[v]&&lift>len[v]){len[v]=lift;vec[v]=normal*lift;}}
+                }
+            }
+            for(int v=0;v<current.Length;v++)if(len[v]>0){current[v]+=vec[v];pushed[v]=true;any=true;maxPush=Math.Max(maxPush,len[v]);}
+            if(!any)break;
+        }
+        return pushed.Count(x=>x);
+    }
 }

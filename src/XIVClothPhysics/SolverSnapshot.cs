@@ -33,7 +33,7 @@ public sealed partial class Plugin {
                     }
                 }
                 var offsets=GarmentSkinning.BindOffsets(delta,mesh.SkinWeights,mesh.SkinPalette,
-                    garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent);
+                    garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,garmentDeform);
                 pendingSnapshot=new(actor,mesh,offsets);
                 c2Requested=true;snapshotStatus="Checking current garment source";
             }catch(Exception ex){snapshotStatus=ex.Message;}

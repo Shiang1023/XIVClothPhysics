@@ -1310,3 +1310,35 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(keepCount!=0)throw new Exception("face push must tolerate authored clipping");
     Console.WriteLine($"PASS GPU followers and face push: straddling face lifted {pushMax*1000:F0} mm");
 }
+{
+    // 0.5.48: human.pbd parsing, race path, parent fallback, skinning with the deformation.
+    var pbdBytes=new byte[256];var pbdSpan=pbdBytes.AsSpan();
+    void PbdI32(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(pbdSpan[at..],v);
+    void PbdU16(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(pbdSpan[at..],(ushort)v);
+    void PbdI16(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(pbdSpan[at..],(short)v);
+    void PbdF(int at,float v)=>System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(pbdSpan[at..],v);
+    void PbdMatrix(int at,float[] m){for(int k=0;k<12;k++)PbdF(at+4*k,m[k]);}
+    void PbdName(int at,string n){System.Text.Encoding.ASCII.GetBytes(n).CopyTo(pbdSpan[at..]);}
+    PbdI32(0,3);
+    int[] pbdRace={101,201,1401},pbdOffset={0,64,128};
+    for(int k=0;k<3;k++){PbdU16(4+12*k,pbdRace[k]);PbdU16(6+12*k,k);PbdI32(8+12*k,pbdOffset[k]);PbdF(12+12*k,1);}
+    int[] pbdParent={-1,0,1};
+    for(int k=0;k<3;k++){PbdI16(40+8*k,pbdParent[k]);PbdI16(42+8*k,k<2?k+1:-1);PbdI16(44+8*k,-1);PbdU16(46+8*k,k);}
+    // c0201: j_kosi +0.1 Y (odd bone count -> 2 bytes padding)
+    PbdI32(64,1);PbdU16(68,56);PbdMatrix(72,[1,0,0,0, 0,1,0,.1f, 0,0,1,0]);PbdName(120,"j_kosi");
+    // c1401: j_kosi scale X 2, j_sk_b_a_l +0.05 Z
+    PbdI32(128,2);PbdU16(132,104);PbdU16(134,111);PbdMatrix(136,[2,0,0,0, 0,1,0,0, 0,0,1,0]);PbdMatrix(184,[1,0,0,0, 0,1,0,0, 0,0,1,.05f]);
+    PbdName(232,"j_kosi");PbdName(239,"j_sk_b_a_l");
+    var pbd=RacialDeformer.Parse(pbdBytes);
+    if(pbd.Path(201,1401) is not [2]||pbd.Path(101,1401) is not [1,2]||pbd.Path(1401,201)!=null||pbd.Path(201,201) is not [])throw new Exception("pbd race path");
+    string? PbdParentOf(string n)=>n switch{"j_sk_b_b_l"=>"j_sk_b_a_l","j_sk_b_a_l"=>"j_kosi",_=>null};
+    var pbdAll=pbd.Compose(101,1401,["j_kosi","j_sk_b_a_l","j_sk_b_b_l"],PbdParentOf,out var pbdStatus)!;
+    var pbdKosi=Vector3.Transform(Vector3.UnitX,pbdAll["j_kosi"]);var pbdSkirt=Vector3.Transform(Vector3.UnitX,pbdAll["j_sk_b_b_l"]);
+    if(Vector3.Distance(pbdKosi,new(2,.1f,0))>1e-5f||Vector3.Distance(pbdSkirt,new(1,.1f,.05f))>1e-5f)throw new Exception($"pbd compose: {pbdKosi} {pbdSkirt} ({pbdStatus})");
+    var pbdOne=pbd.Compose(201,1401,["j_kosi"],PbdParentOf,out _)!;
+    var pbdRig=new[]{new GarmentSkinning.BonePose("j_kosi",-1,Vector3.Zero,Quaternion.Identity,Vector3.One)};
+    var pbdSkinned=GarmentSkinning.Skin([Vector3.UnitX],[[new(0,1f)]],["j_kosi"],pbdRig,pbdRig,pbdOne);
+    var pbdOffsets=GarmentSkinning.BindOffsets([new Vector3(.1f,0,0)],[[new(0,1f)]],["j_kosi"],pbdRig,pbdRig,pbdOne);
+    if(Vector3.Distance(pbdSkinned[0],new(2,0,0))>1e-5f||Vector3.Distance(pbdOffsets[0],new(.05f,0,0))>1e-5f)throw new Exception("skin with racial deformation");
+    Console.WriteLine("PASS racial deformer: pbd parse, race path, parent fallback, skin and bind offsets ("+pbdStatus+")");
+}

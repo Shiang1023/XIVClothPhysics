@@ -70,7 +70,7 @@ public sealed partial class Plugin {
         try{
             if(garmentBoneProbe.SkinReference.Length==0)throw new ArgumentException(garmentBoneProbe.SkinStatus);
             var valid=new bool[source.Points.Length];
-            var skinned=GarmentSkinning.SkinTolerant(source.Points,source.Weights,source.Palette,garmentBoneProbe.SkinReference,SkinCurrentForTargets(),valid,out bodyMissingBones);
+            var skinned=GarmentSkinning.SkinTolerant(source.Points,source.Weights,source.Palette,garmentBoneProbe.SkinReference,SkinCurrentForTargets(),valid,out bodyMissingBones,bodyDeform);
             int ok=valid.Count(x=>x);
             if(ok<valid.Length/2)throw new ArgumentException($"only {ok}/{valid.Length} skin vertices have sampled bones");
             bodyLocal=skinned.Select(unpose).ToArray();bodyValid=valid;bodySkinFailures=0;
@@ -122,7 +122,7 @@ public sealed partial class Plugin {
         ImGui.TextWrapped(T("預設使用衣物模型內的皮膚 Mesh。若衣物沒有包含大腿或臀部皮膚，先載入你正在使用的 Bibo+ 身體／腿部模型，按下擷取，再載入衣物模型。",
             "By default the skin meshes inside the garment model are used. If the garment omits thighs or hips, load your active Bibo+ body/legs model, capture it, then load the garment model."));
         if(ImGui.Button(T("擷取目前模型的皮膚作為身體來源","Capture this model's skin as body source"))){
-            bodyCaptured=CollectBodySkin(liftLod,out var status);
+            bodyCaptured=CollectBodySkin(liftLod,out var status);bodyCapturedRace=MdlRace(ModelPathNow);ResetRacialDeform();
             bodySourceStatus=bodyCaptured==null?status:"Captured: "+status;
             if(garmentSource!=null)PrepareBodySurface(garmentSource);
         }

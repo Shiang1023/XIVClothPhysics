@@ -74,7 +74,9 @@ public static class GarmentSkinning {
         for(int i=0;i<reference.Length;i++)Visit(i);
         return result;
     }
-    static Matrix4x4[] PaletteMatrices(Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current){
+    // 0.5.48: optional racial pre-bone deformation (bind * D before skinning).
+    static Matrix4x4 Deform(IReadOnlyDictionary<string,Matrix4x4>? deform,string name)=>deform!=null&&deform.TryGetValue(name,out var d)?d:Matrix4x4.Identity;
+    static Matrix4x4[] PaletteMatrices(Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current,IReadOnlyDictionary<string,Matrix4x4>? deform=null){
         if(reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin rig mismatch");
         var bind=BindModel(reference);
         var names=new Dictionary<string,int>(StringComparer.Ordinal);
@@ -87,14 +89,14 @@ public static class GarmentSkinning {
         foreach(int k in used){
             if(k<0||k>=palette.Length||!names.TryGetValue(palette[k],out int i))throw new ArgumentException("Missing weighted bone: "+(k>=0&&k<palette.Length?palette[k]:k.ToString()));
             if(!Matrix4x4.Invert(bind[i],out var inverse))throw new ArgumentException("Singular bind bone: "+palette[k]);
-            matrices[k]=inverse*Matrix(current[i],false);
+            matrices[k]=Deform(deform,palette[k])*inverse*Matrix(current[i],false);
         }
         return matrices;
     }
     // Undo the blended linear skin transform for a displacement (translation cancels).
-    public static Vector3[] BindOffsets(Vector3[] delta,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current){
+    public static Vector3[] BindOffsets(Vector3[] delta,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current,IReadOnlyDictionary<string,Matrix4x4>? deform=null){
         if(delta.Length!=weights.Length)throw new ArgumentException("Displacement count mismatch");
-        var matrices=PaletteMatrices(weights,palette,reference,current);
+        var matrices=PaletteMatrices(weights,palette,reference,current,deform);
         var output=new Vector3[delta.Length];
         for(int i=0;i<delta.Length;i++){
             if(delta[i]==Vector3.Zero)continue;
@@ -108,9 +110,9 @@ public static class GarmentSkinning {
         }
         return output;
     }
-    public static Vector3[] Skin(Vector3[] points,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current){
+    public static Vector3[] Skin(Vector3[] points,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current,IReadOnlyDictionary<string,Matrix4x4>? deform=null){
         if(points.Length!=weights.Length||reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin input mismatch");
-        var matrices=PaletteMatrices(weights,palette,reference,current);
+        var matrices=PaletteMatrices(weights,palette,reference,current,deform);
         var output=new Vector3[points.Length];
         for(int i=0;i<output.Length;i++){
             float sum=0;var p=Vector3.Zero;
@@ -126,7 +128,7 @@ public static class GarmentSkinning {
     // Body skin may weight bones the sampled base rig lacks (IVCS/extra bones).
     // Missing influences are dropped and the rest renormalized; a vertex left
     // with under half its weight is reported invalid instead of throwing.
-    public static Vector3[] SkinTolerant(Vector3[] points,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current,bool[] valid,out int missingBones){
+    public static Vector3[] SkinTolerant(Vector3[] points,Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current,bool[] valid,out int missingBones,IReadOnlyDictionary<string,Matrix4x4>? deform=null){
         if(points.Length!=weights.Length||valid.Length!=points.Length||reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin input mismatch");
         var bind=BindModel(reference);
         var names=new Dictionary<string,int>(StringComparer.Ordinal);
@@ -139,7 +141,7 @@ public static class GarmentSkinning {
             if(!names.TryGetValue(palette[k],out int i)){missingBones++;continue;}
             if(!Matrix4x4.Invert(bind[i],out var inverse))continue;
             // An out-of-range bone (e.g. extreme scaling) is dropped like a missing one.
-            try{matrices[k]=inverse*Matrix(current[i],false);found[k]=true;}catch(ArgumentException){missingBones++;}
+            try{matrices[k]=Deform(deform,palette[k])*inverse*Matrix(current[i],false);found[k]=true;}catch(ArgumentException){missingBones++;}
         }
         var output=new Vector3[points.Length];
         for(int i=0;i<points.Length;i++){

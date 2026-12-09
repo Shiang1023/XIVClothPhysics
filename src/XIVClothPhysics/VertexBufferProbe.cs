@@ -32,6 +32,7 @@ internal sealed unsafe partial class SkeletonProbe {
         if(!Read<Model>(slots[slot],out var m)||m.ModelResourceHandle==null)return 0;
         return (nint)m.ModelResourceHandle;
     }
+    internal static int ActorRace(nint actor)=>Read<GameObject>(actor,out var obj)&&obj.DrawObject!=null&&Read<Human>((nint)obj.DrawObject,out var h)&&h.RaceSexId>=101&&h.RaceSexId<=2001?h.RaceSexId:0;
     internal static bool HandleAlive(nint handle)=>Read<ResourceHandle>(handle,out var rh)&&rh.RefCount>0;
     internal static bool ReadPointer(nint address,out nint value)=>Read<nint>(address,out value);
     // Every pointer slot within three hops of the handle whose target has a

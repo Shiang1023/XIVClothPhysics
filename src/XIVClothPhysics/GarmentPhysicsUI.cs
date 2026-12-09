@@ -115,7 +115,8 @@ public sealed partial class Plugin {
                 try{
                     if(garmentSource is not LiftMesh mesh||garment==null||mesh.SkinWeights.Length!=mesh.Points.Length)throw new ArgumentException(garmentSource?.SkinStatus??"No mesh");
                     if(garmentBoneProbe.SkinReference.Length==0)throw new ArgumentException(garmentBoneProbe.SkinStatus);
-                    var skinned=GarmentSkinning.Skin(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,SkinCurrentForTargets());
+                    RefreshRacialDeform();
+                    var skinned=GarmentSkinning.Skin(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,SkinCurrentForTargets(),garmentDeform);
                     var local=skinned.Select(frame.Unpose).ToArray();
                     var merged=GarmentSkinning.MergeParticles(local,garment.VertexToNode,garment.P.Length,out float seam);
                     float max=local.Select((v,i)=>Vector3.Distance(v,mesh.Points[i])).Max();
@@ -186,6 +187,7 @@ public sealed partial class Plugin {
             garment=new GarmentXpbd(current.Points,current.Indices,current.VertexMask(),garmentAnchor,garmentWeld,weightPins);
             garmentLo=current.Points[0];garmentHi=garmentLo;foreach(var v in current.Points){garmentLo=Vector3.Min(garmentLo,v);garmentHi=Vector3.Max(garmentHi,v);}
             garmentSource=current;garmentFaces=(bool[])current.SelectedFaces.Clone();
+            garmentModelRace=MdlRace(ModelPathNow);ResetRacialDeform();
             PrepareBodySurface(current);
             RestartGarment();garmentRun=true;garmentStatus="Running indexed garment XPBD preview";RememberEquipment();
             SaveProfile(current);

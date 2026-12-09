@@ -145,7 +145,7 @@ public sealed partial class Plugin {
             for(int i=0;i<count;i++)if(movable[i]){delta[i]=Vector3.Transform(local[i]-pose.Render[i],pose.Pelvis);moved[i]=true;}
             if(gpuFollowers&&gpuSelfFollow.Length==count)
                 for(int v=0;v<count;v++)if(gpuSelfFollow[v] is {} f){delta[v]=GpuVertexPatch.Blend(f,delta);moved[v]=true;}
-            var offsets=GarmentSkinning.BindOffsets(delta,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent);
+            var offsets=GarmentSkinning.BindOffsets(delta,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,garmentDeform);
             var bind=new Vector3[count];float worst=0;
             for(int i=0;i<count;i++){bind[i]=mesh.Points[i]+offsets[i];worst=Math.Max(worst,offsets[i].Length());}
             var bytes=(byte[])swap.Baseline.Clone();
@@ -156,7 +156,7 @@ public sealed partial class Plugin {
                 var fd=new Vector3[m.Points.Length];
                 for(int v=0;v<fd.Length;v++)if(group.Map[v] is {} f)fd[v]=GpuVertexPatch.Blend(f,delta);
                 try{
-                    var off=GarmentSkinning.BindOffsets(fd,m.SkinWeights,m.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent);
+                    var off=GarmentSkinning.BindOffsets(fd,m.SkinWeights,m.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,garmentDeform);
                     var b=new Vector3[fd.Length];for(int v=0;v<b.Length;v++)b[v]=m.Points[v]+off[v];
                     others+=GpuVertexPatch.WritePositions(bytes,m.VertexOffset,m.Stride,m.PositionOffset,m.Type,b,group.Moved);
                     gpuFollowerDelta[g]=fd;
@@ -175,7 +175,7 @@ public sealed partial class Plugin {
             var group=gpuFollowGroups[g];var m=group.Mesh;var fd=gpuFollowerDelta[g];
             if(fd==null||fd.Length!=m.Points.Length)continue;
             Vector3[] skinned;var valid=new bool[m.Points.Length];
-            try{skinned=GarmentSkinning.SkinTolerant(m.Points,m.SkinWeights,m.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,valid,out _);}catch(ArgumentException){continue;}
+            try{skinned=GarmentSkinning.SkinTolerant(m.Points,m.SkinWeights,m.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,valid,out _,garmentDeform);}catch(ArgumentException){continue;}
             var screen=new Vector2[m.Points.Length];var state=new byte[m.Points.Length];
             bool P(int v){
                 if(state[v]==0){var w=Vector3.Transform(skinned[v]+fd[v],modelToWorld);state[v]=(byte)(valid[v]&&float.IsFinite(w.LengthSquared())&&gameGui.WorldToScreen(w,out screen[v])?1:2);}

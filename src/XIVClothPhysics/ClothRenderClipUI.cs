@@ -39,6 +39,7 @@ public sealed partial class Plugin {
             }
         }
         DrawSkirtWrite(mesh,g,ready);
+        DrawRacialDeformControls();
         DrawGpuVertexControls(mesh);
         DrawWorldCloth(mesh,g);
         if(!garmentAdvanced)return;

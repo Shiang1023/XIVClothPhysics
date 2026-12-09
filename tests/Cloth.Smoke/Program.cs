@@ -1312,13 +1312,13 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
 }
 {
     // 0.5.48: human.pbd parsing, race path, parent fallback, skinning with the deformation.
-    var pbdBytes=new byte[256];var pbdSpan=pbdBytes.AsSpan();
-    void PbdI32(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(pbdSpan[at..],v);
-    void PbdU16(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(pbdSpan[at..],(ushort)v);
-    void PbdI16(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(pbdSpan[at..],(short)v);
-    void PbdF(int at,float v)=>System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(pbdSpan[at..],v);
+    var pbdBytes=new byte[256];
+    void PbdI32(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(pbdBytes.AsSpan(at),v);
+    void PbdU16(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(pbdBytes.AsSpan(at),(ushort)v);
+    void PbdI16(int at,int v)=>System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(pbdBytes.AsSpan(at),(short)v);
+    void PbdF(int at,float v)=>System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(pbdBytes.AsSpan(at),v);
     void PbdMatrix(int at,float[] m){for(int k=0;k<12;k++)PbdF(at+4*k,m[k]);}
-    void PbdName(int at,string n){System.Text.Encoding.ASCII.GetBytes(n).CopyTo(pbdSpan[at..]);}
+    void PbdName(int at,string n){System.Text.Encoding.ASCII.GetBytes(n).CopyTo(pbdBytes.AsSpan(at));}
     PbdI32(0,3);
     int[] pbdRace={101,201,1401},pbdOffset={0,64,128};
     for(int k=0;k<3;k++){PbdU16(4+12*k,pbdRace[k]);PbdU16(6+12*k,k);PbdI32(8+12*k,pbdOffset[k]);PbdF(12+12*k,1);}

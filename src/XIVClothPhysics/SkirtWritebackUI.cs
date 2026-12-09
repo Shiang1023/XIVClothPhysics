@@ -5,7 +5,8 @@ namespace XIVClothPhysics;
 public sealed partial class Plugin {
     BrioSkirtLayer? skirtLayer;
     string skirtWriteStatus="",skirtFitStatus="";
-    bool skirtRotationFit,skirtLocalRotation,showFitPreview;
+    bool skirtRotationFit,skirtLocalRotation,showFitPreview,skirtCollisionFit=true;
+    int skirtFitFixed;
     Vector3[] skirtFitPreview=[];
     double nextSkirtWrite;
     void StopSkirtWrite(){skirtLayer?.Dispose();skirtLayer=null;}
@@ -35,6 +36,7 @@ public sealed partial class Plugin {
             ImGui.Checkbox(T("旋轉以骨骼本地座標套用（裙子轉向怪異時切換這個）","Apply rotation in the bone's local frame (toggle if the skirt turns the wrong way)"),ref skirtLocalRotation);
             if(skirtLayer is {} l&&!l.RotationSupported)ImGui.TextWrapped(T("這版 Brio 不支援旋轉寫入，只會套用平移。","This Brio build does not accept rotations; translations only."));
         }
+        if(ImGui.Checkbox(T("碰撞感知擬合（0.5.42）：裙骨擬合後若仍會穿進皮膚，優先把那些地方推出去","Collision-aware fit (0.5.42): if the fitted skirt still enters the skin, those spots get priority"),ref skirtCollisionFit))nextSkirtWrite=0;
         ImGui.Checkbox(T("顯示裙骨實際能做到的形狀（橘線）","Show the shape the skirt bones can reach (orange)"),ref showFitPreview);
         if(skirtFitStatus.Length>0)ImGui.TextWrapped(skirtFitStatus);
     }
@@ -54,10 +56,36 @@ public sealed partial class Plugin {
                 foreach(var b in bones)if(b.Name.StartsWith("j_sk_",StringComparison.Ordinal)&&heads.TryAdd(b.Name,b.Position))boneTurn[b.Name]=b.Rotation;
                 layer.LocalRotation=skirtLocalRotation;
                 Dictionary<string,SkirtFit.BoneMotion> motion;
-                if(skirtRotationFit&&layer.RotationSupported&&heads.Count>0){
-                    motion=SkirtFit.FitRigid(mesh.SkinPalette,mesh.SkinWeights,delta,vertex,heads);
-                    layer.Publish(motion.ToDictionary(x=>x.Key,x=>x.Value.Translation),
+                bool rotate=skirtRotationFit&&layer.RotationSupported;
+                var surface=skirtCollisionFit&&BodyMeshWanted?bodySurface:null;
+                skirtFitFixed=0;
+                if(heads.Count>0&&(rotate||surface!=null&&surface.ActiveFaces>0)){
+                    // Translation-only is the same solve with rotation made very expensive.
+                    float rotationCost=rotate?.002f:1e4f;
+                    motion=SkirtFit.FitRigid(mesh.SkinPalette,mesh.SkinWeights,delta,vertex,heads,.2f,rotationCost);
+                    if(surface!=null&&surface.ActiveFaces>0){
+                        // Collision-aware refit: where the reachable shape would sit inside
+                        // the skin, aim that vertex just outside it and weight it up.
+                        var aim=(Vector3[])delta.Clone();var weight=Enumerable.Repeat(1f,delta.Length).ToArray();
+                        var toLocal=Quaternion.Conjugate(pose.Pelvis);
+                        for(int pass=0;pass<2;pass++){
+                            var reach=SkirtFit.Predict(mesh.SkinPalette,mesh.SkinWeights,vertex,heads,motion);int fixedNow=0;
+                            for(int i=0;i<delta.Length;i++){
+                                if(solver.IsPinned(i))continue;
+                                var world=Cloth.World(pose.Render[i]+Vector3.Transform(reach[i],toLocal),garmentOrigin,garmentRotation);
+                                if(!surface.Query(world,.045f,out int face,out float signed)||signed>=garmentSettings.Gap)continue;
+                                surface.Evaluate(world,face,out _,out var normal,out _,out _);
+                                var pushWorld=normal*(garmentSettings.Gap+.002f-signed);
+                                var pushModel=Vector3.Transform(Vector3.Transform(pushWorld,Quaternion.Conjugate(garmentRotation)),pose.Pelvis);
+                                aim[i]=reach[i]+pushModel;weight[i]=8;fixedNow++;
+                            }
+                            skirtFitFixed=fixedNow;if(fixedNow==0)break;
+                            motion=SkirtFit.FitRigid(mesh.SkinPalette,mesh.SkinWeights,aim,vertex,heads,.2f,rotationCost,weight);
+                        }
+                    }
+                    if(rotate)layer.Publish(motion.ToDictionary(x=>x.Key,x=>x.Value.Translation),
                         motion.ToDictionary(x=>x.Key,x=>(x.Value.Quaternion,boneTurn.GetValueOrDefault(x.Key,Quaternion.Identity))));
+                    else layer.Publish(motion.ToDictionary(x=>x.Key,x=>x.Value.Translation));
                 }else{
                     var shifts=SkirtFit.Fit(mesh.SkinPalette,mesh.SkinWeights,delta);
                     layer.Publish(shifts);
@@ -69,7 +97,8 @@ public sealed partial class Plugin {
                 float worst=0;double sq=0;int counted=0;
                 for(int i=0;i<delta.Length;i++){if(solver.IsPinned(i))continue;float e=Vector3.Distance(delta[i],predicted[i]);worst=Math.Max(worst,e);sq+=e*e;counted++;}
                 skirtFitStatus=T($"裙骨能表現的形狀與物理結果差距：平均 {Math.Sqrt(sq/Math.Max(1,counted))*1000:F0} mm，最大 {worst*1000:F0} mm（{(skirtRotationFit&&layer.RotationSupported?"平移＋旋轉":"只有平移")}）",
-                    $"Gap between reachable shape and physics: RMS {Math.Sqrt(sq/Math.Max(1,counted))*1000:F0} mm, max {worst*1000:F0} mm ({(skirtRotationFit&&layer.RotationSupported?"translation+rotation":"translation only")})");
+                    $"Gap between reachable shape and physics: RMS {Math.Sqrt(sq/Math.Max(1,counted))*1000:F0} mm, max {worst*1000:F0} mm ({(skirtRotationFit&&layer.RotationSupported?"translation+rotation":"translation only")})")+
+                    T($"｜擬合後仍貼進皮膚而被優先處理的頂點：{skirtFitFixed}",$" | vertices pulled out of the skin by the fit: {skirtFitFixed}");
                 if(skirtFitPreview.Length!=delta.Length)skirtFitPreview=new Vector3[delta.Length];
                 var back=Quaternion.Conjugate(pose.Pelvis);
                 for(int i=0;i<delta.Length;i++)skirtFitPreview[i]=pose.Render[i]+Vector3.Transform(predicted[i],back);

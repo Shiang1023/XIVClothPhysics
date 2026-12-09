@@ -23,9 +23,9 @@ public static class SkirtFit {
         public Quaternion Quaternion{get{float a=Rotation.Length();return a<1e-7f?Quaternion.Identity:Quaternion.CreateFromAxisAngle(Rotation/a,a);}}
     }
     public static Dictionary<string,BoneMotion> FitRigid(string[] palette,GarmentSkinning.Influence[][] weights,Vector3[] target,Vector3[] vertex,
-        IReadOnlyDictionary<string,Vector3> head,float translationCost=.2f,float rotationCost=.002f){
+        IReadOnlyDictionary<string,Vector3> head,float translationCost=.2f,float rotationCost=.002f,float[]? vertexWeight=null){
         var result=new Dictionary<string,BoneMotion>(StringComparer.Ordinal);
-        if(target.Length!=weights.Length||vertex.Length!=weights.Length)return result;
+        if(target.Length!=weights.Length||vertex.Length!=weights.Length||vertexWeight!=null&&vertexWeight.Length!=weights.Length)return result;
         var index=new int[palette.Length];Array.Fill(index,-1);var names=new List<string>();
         for(int i=0;i<palette.Length;i++){
             if(!palette[i].StartsWith("j_sk_",StringComparison.Ordinal)||!head.ContainsKey(palette[i]))continue;
@@ -44,14 +44,15 @@ public static class SkirtFit {
             m[15]=w*rel.Y;m[16]=-w*rel.X;m[17]=0;
         }
         for(int i=0;i<weights.Length;i++){
+            float vw=vertexWeight?[i]??1;if(!(vw>0))continue;
             foreach(var a in weights[i]){
                 int ka=a.Bone>=0&&a.Bone<index.Length?index[a.Bone]:-1;if(ka<0)continue;
                 Jac(J,a.Weight,vertex[i]-head[names[ka]]);diag[ka]+=a.Weight*a.Weight;
-                for(int c=0;c<6;c++)r[6*ka+c]+=J[c]*target[i].X+J[6+c]*target[i].Y+J[12+c]*target[i].Z;
+                for(int c=0;c<6;c++)r[6*ka+c]+=vw*(J[c]*target[i].X+J[6+c]*target[i].Y+J[12+c]*target[i].Z);
                 foreach(var b in weights[i]){
                     int kb=b.Bone>=0&&b.Bone<index.Length?index[b.Bone]:-1;if(kb<0)continue;
                     Jac(K,b.Weight,vertex[i]-head[names[kb]]);
-                    for(int p=0;p<6;p++)for(int q=0;q<6;q++)A[6*ka+p,6*kb+q]+=J[p]*K[q]+J[6+p]*K[6+q]+J[12+p]*K[12+q];
+                    for(int p=0;p<6;p++)for(int q=0;q<6;q++)A[6*ka+p,6*kb+q]+=vw*(J[p]*K[q]+J[6+p]*K[6+q]+J[12+p]*K[12+q]);
                 }
             }
         }

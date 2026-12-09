@@ -1239,3 +1239,13 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(rigidErr<transErr*.5f))throw new Exception($"rigid fit should beat translation: rigid {rigidErr}, translation {transErr}");
     Console.WriteLine($"PASS rigid skirt-bone fit: hem error {transErr*1000:F0} mm -> {rigidErr*1000:F0} mm");
 }
+{
+    // 0.5.42: vertex weights steer the rigid fit (collision-aware refit).
+    var palette=new[]{"j_sk_f_a_l"};var head=new Dictionary<string,Vector3>{["j_sk_f_a_l"]=Vector3.Zero};
+    var verts=new[]{new Vector3(0,-.2f,0),new Vector3(0,-.2f,.001f)};var ws=new[]{new[]{new GarmentSkinning.Influence(0,1f)},new[]{new GarmentSkinning.Influence(0,1f)}};
+    var aim=new[]{new Vector3(.02f,0,0),new Vector3(.06f,0,0)};// two nearly coincident vertices disagree
+    float Reach(float[]? w){var m=SkirtFit.FitRigid(palette,ws,aim,verts,head,.01f,1e4f,w);return SkirtFit.Predict(palette,ws,verts,head,m)[1].X;}
+    float even=Reach(null),favoured=Reach([1f,8f]);
+    if(!(favoured>even+.01f&&favoured>.05f))throw new Exception($"weighted fit: even {even}, favoured {favoured}");
+    Console.WriteLine($"PASS weighted skirt fit: {even*1000:F0} -> {favoured*1000:F0} mm toward the prioritised vertex");
+}

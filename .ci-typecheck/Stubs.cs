@@ -28,7 +28,6 @@ namespace XIVClothPhysics {
     public sealed class Cfg { public bool ShowDuringGpose; }
     public sealed class Client { public bool IsGPosing; public uint TerritoryType; }
     public sealed class Gui { public bool GameUiHidden; public bool WorldToScreen(Vector3 w,out Vector2 s){s=default;return false;} }
-    public enum MeshRole{Unknown,Body,Rigid,EquipmentCandidate,Cloth}
     public sealed partial class Plugin {
         sealed class LiftLod { public int Index; public LiftMesh[] Meshes=[]; }
         LiftLod[] liftLods=[];

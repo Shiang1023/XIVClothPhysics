@@ -7,6 +7,7 @@ public sealed partial class Plugin {
     string skirtWriteStatus="",skirtFitStatus="";
     bool skirtRotationFit,skirtLocalRotation,showFitPreview,skirtCollisionFit=true;
     int skirtFitFixed;
+    float[] skirtFitPriority=[];
     Vector3[] skirtFitPreview=[];
     double nextSkirtWrite;
     void StopSkirtWrite(){skirtLayer?.Dispose();skirtLayer=null;}
@@ -66,22 +67,30 @@ public sealed partial class Plugin {
                     if(surface!=null&&surface.ActiveFaces>0){
                         // Collision-aware refit: where the reachable shape would sit inside
                         // the skin, aim that vertex just outside it and weight it up.
+                        // 0.5.43: smooth and remembered, so the set of prioritised
+                        // vertices does not flip between publishes (that made the hem shake).
                         var aim=(Vector3[])delta.Clone();var weight=Enumerable.Repeat(1f,delta.Length).ToArray();
-                        var toLocal=Quaternion.Conjugate(pose.Pelvis);
-                        for(int pass=0;pass<2;pass++){
-                            var reach=SkirtFit.Predict(mesh.SkinPalette,mesh.SkinWeights,vertex,heads,motion);int fixedNow=0;
-                            for(int i=0;i<delta.Length;i++){
-                                if(solver.IsPinned(i))continue;
+                        if(skirtFitPriority.Length!=delta.Length)skirtFitPriority=new float[delta.Length];
+                        var toLocal=Quaternion.Conjugate(pose.Pelvis);var toGarment=Quaternion.Conjugate(garmentRotation);
+                        var reach=SkirtFit.Predict(mesh.SkinPalette,mesh.SkinWeights,vertex,heads,motion);int fixedNow=0;
+                        float gap=garmentSettings.Gap,soft=.012f;
+                        for(int i=0;i<delta.Length;i++){
+                            float priority=skirtFitPriority[i]*.85f;
+                            if(!solver.IsPinned(i)){
                                 var world=Cloth.World(pose.Render[i]+Vector3.Transform(reach[i],toLocal),garmentOrigin,garmentRotation);
-                                if(!surface.Query(world,.045f,out int face,out float signed)||signed>=garmentSettings.Gap)continue;
-                                surface.Evaluate(world,face,out _,out var normal,out _,out _);
-                                var pushWorld=normal*(garmentSettings.Gap+.002f-signed);
-                                var pushModel=Vector3.Transform(Vector3.Transform(pushWorld,Quaternion.Conjugate(garmentRotation)),pose.Pelvis);
-                                aim[i]=reach[i]+pushModel;weight[i]=8;fixedNow++;
-                            }
-                            skirtFitFixed=fixedNow;if(fixedNow==0)break;
-                            motion=SkirtFit.FitRigid(mesh.SkinPalette,mesh.SkinWeights,aim,vertex,heads,.2f,rotationCost,weight);
+                                if(surface.Query(world,.045f,out int face,out float signed)&&signed<gap+soft){
+                                    // 0 when soft above the skin, 1 at the skin and below.
+                                    float t=Math.Clamp((gap+soft-signed)/soft,0,1);t=t*t*(3-2*t);
+                                    surface.Evaluate(world,face,out _,out var normal,out _,out _);
+                                    float lift=Math.Max(0,gap+.004f-signed);
+                                    aim[i]=delta[i]+Vector3.Transform(Vector3.Transform(normal*lift,toGarment),pose.Pelvis);
+                                    priority=Math.Max(priority,t);if(t>.5f)fixedNow++;
+                                }
+                            }else priority=0;
+                            skirtFitPriority[i]=priority;weight[i]=1+7*priority;
                         }
+                        skirtFitFixed=fixedNow;
+                        if(skirtFitPriority.Any(x=>x>.01f))motion=SkirtFit.FitRigid(mesh.SkinPalette,mesh.SkinWeights,aim,vertex,heads,.2f,rotationCost,weight);
                     }
                     if(rotate)layer.Publish(motion.ToDictionary(x=>x.Key,x=>x.Value.Translation),
                         motion.ToDictionary(x=>x.Key,x=>(x.Value.Quaternion,boneTurn.GetValueOrDefault(x.Key,Quaternion.Identity))));

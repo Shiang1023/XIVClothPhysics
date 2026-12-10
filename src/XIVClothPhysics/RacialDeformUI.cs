@@ -9,7 +9,10 @@ namespace XIVClothPhysics;
 // line up with the real skirt.
 public sealed partial class Plugin {
     RacialDeformer? racialPbd;
-    bool racialDeform=true,racialInheritParent=true;
+    // 0.5.52: off by default. With it on, a vanilla skirt (almost all skirt
+    // bones, which human.pbd does not list) shrank in game, so the game leaves
+    // unlisted bones undeformed.
+    bool racialDeform=true,racialInheritParent=false;
     int garmentModelRace,bodyCapturedRace,racialActorRace,racialModelOverride;
     Dictionary<string,Matrix4x4>? garmentDeform,bodyDeform;
     string racialStatus="",racialKey="";
@@ -52,7 +55,7 @@ public sealed partial class Plugin {
         }
         RefreshRacialDeform();
         if(racialStatus.Length>0)ImGui.TextWrapped(racialStatus);
-        if(racialDeform&&ImGui.Checkbox(T("修正表沒列出的骨骼（例如裙骨）沿用父骨骼的修正（0.5.49 可關閉比較）","Bones the deformer does not list (e.g. skirt bones) use their parent's matrix (0.5.49, toggle to compare)"),ref racialInheritParent))
+        if(racialDeform&&ImGui.Checkbox(T("修正表沒列出的骨骼（例如裙骨）沿用父骨骼的修正（0.5.52 起預設關閉）","Bones the deformer does not list (e.g. skirt bones) use their parent's matrix (0.5.49, toggle to compare)"),ref racialInheritParent))
             {ResetRacialDeform();RestartGarment(true);garmentPoseInterrupted=true;}
         if(racialDeform&&ImGui.InputInt(T("模型種族代碼（0＝依路徑自動，例如 201）","Model race code (0 = from path, e.g. 201)"),ref racialModelOverride))
             {racialModelOverride=Math.Clamp(racialModelOverride,0,9999);ResetRacialDeform();RestartGarment(true);garmentPoseInterrupted=true;}

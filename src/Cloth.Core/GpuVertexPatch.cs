@@ -108,7 +108,7 @@ public static class GpuVertexPatch {
         }
     }
     public delegate bool SkinProbe(Vector3 p,out float signed,out Vector3 normal);
-    public static int PushFacesOut(Vector3[] current,Vector3[] rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2,bool requireAllMovable=false){
+    public static int PushFacesOut(Vector3[] current,Vector3[] rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2,bool requireAllMovable=false,float maxLift=float.PositiveInfinity){
         if(rest.Length!=current.Length||movable.Length!=current.Length||indices.Length%3!=0)throw new ArgumentException("Face push input mismatch");
         maxPush=0;var pushed=new bool[current.Length];
         var len=new float[current.Length];var vec=new Vector3[current.Length];
@@ -129,7 +129,7 @@ public static class GpuVertexPatch {
                     if(!probe(p,out float signed,out var normal)||signed>=gap)continue;
                     float allowed=gap;
                     if(probe(q,out float restSigned,out _))allowed=Math.Min(gap,restSigned);
-                    float lift=allowed-signed;if(lift<=1e-4f)continue;
+                    float lift=allowed-signed;if(lift<=1e-4f||lift>maxLift)continue;   // a huge lift means the wrong side of the skin
                     for(int i=0;i<count;i++){int v=verts[i];if(movable[v]&&lift>len[v]){len[v]=lift;vec[v]=normal*lift;}}
                 }
             }

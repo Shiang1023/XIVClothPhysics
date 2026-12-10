@@ -48,6 +48,7 @@ public sealed partial class Plugin {
         }
         DrawBodySurfaceWorld(toWorld,pose);
         DrawGpuFollowerOverlay(scene.ModelToWorld);
+        DrawGpuPushOverlay(toWorld);
         if(showFitPreview&&skirtLayer!=null&&skirtFitPreview.Length==mesh.Points.Length){
             // Orange: what the skirt bones can actually reach (≈ the real skirt).
             var fitScreen=new Vector2[mesh.Points.Length];var fitState=new byte[mesh.Points.Length];

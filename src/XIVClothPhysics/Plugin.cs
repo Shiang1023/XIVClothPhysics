@@ -104,7 +104,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open||HiddenByGame)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.53 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
+    void Draw(){if(!open||HiddenByGame)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.54 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
         ImGui.Checkbox(T("開發者模式（完整參數與診斷）","Developer mode (all settings and diagnostics)"),ref developerMode);
         ImGui.SameLine();ImGui.Checkbox("English UI",ref english);
         bool showGpose=config.ShowDuringGpose;

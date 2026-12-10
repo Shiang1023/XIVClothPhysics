@@ -1371,3 +1371,13 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
         throw new Exception($"spread push: {string.Join(",",spreadPush)}");
     Console.WriteLine("PASS spread face push: nearby layers follow, far and pinned do not");
 }
+{
+    // 0.5.54: auxiliary (garment-internal) faces survive merge and lower-body filtering.
+    GarmentSkinning.Influence[][] auxW=[[new(0,1f)],[new(0,1f)],[new(0,1f)]];
+    var auxSkin=(new[]{Vector3.Zero,Vector3.UnitX,Vector3.UnitY},new[]{0,1,2},auxW,new[]{"j_kosi"},false);
+    var auxShorts=(new[]{Vector3.Zero,Vector3.UnitZ,Vector3.UnitY},new[]{0,1,2},auxW,new[]{"j_asi_a_l"},true);
+    var auxMerged=BodySurfaceSource.MergeTagged([auxSkin,auxShorts],"t").LowerBody();
+    if(auxMerged.AuxiliaryFaces is not [false,true])throw new Exception("auxiliary face tags: "+string.Join(",",auxMerged.AuxiliaryFaces));
+    if(BodySurfaceSource.Merge([(auxSkin.Item1,auxSkin.Item2,auxSkin.Item3,auxSkin.Item4)],"u").AuxiliaryFaces.Length!=0)throw new Exception("untagged merge");
+    Console.WriteLine("PASS auxiliary body faces tagged through merge and lower-body filter");
+}

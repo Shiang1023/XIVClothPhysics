@@ -108,7 +108,7 @@ public static class GpuVertexPatch {
         }
     }
     public delegate bool SkinProbe(Vector3 p,out float signed,out Vector3 normal);
-    public static int PushFacesOut(Vector3[] current,Vector3[] rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2){
+    public static int PushFacesOut(Vector3[] current,Vector3[] rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2,bool requireAllMovable=false){
         if(rest.Length!=current.Length||movable.Length!=current.Length||indices.Length%3!=0)throw new ArgumentException("Face push input mismatch");
         maxPush=0;var pushed=new bool[current.Length];
         var len=new float[current.Length];var vec=new Vector3[current.Length];
@@ -117,7 +117,7 @@ public static class GpuVertexPatch {
             Array.Clear(len);bool any=false;
             for(int f=0;f<indices.Length;f+=3){
                 int a=indices[f],b=indices[f+1],c=indices[f+2];
-                if(!movable[a]&&!movable[b]&&!movable[c])continue;
+                if(!movable[a]&&!movable[b]&&!movable[c]||requireAllMovable&&!(movable[a]&&movable[b]&&movable[c]))continue;
                 for(int sample=0;sample<4;sample++){
                     int count;Vector3 p,q;
                     switch(sample){

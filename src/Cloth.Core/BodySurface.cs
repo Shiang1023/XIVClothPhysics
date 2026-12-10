@@ -5,8 +5,13 @@ namespace XIVClothPhysics;
 // merged into one skinnable source. Pure data; no game access.
 public sealed record BodySurfaceSource(Vector3[] Points,int[] Indices,GarmentSkinning.Influence[][] Weights,string[] Palette,string Label){
     public int FaceCount=>Indices.Length/3;
-    public static BodySurfaceSource Merge(IEnumerable<(Vector3[] Points,int[] Indices,GarmentSkinning.Influence[][] Weights,string[] Palette)> parts,string label){
-        var points=new List<Vector3>();var indices=new List<int>();var weights=new List<GarmentSkinning.Influence[]>();
+    // 0.5.54: faces that are not real skin (leg/shorts faces found inside the
+    // garment model). Same order as the faces; empty when none are tagged.
+    public bool[] AuxiliaryFaces {get;init;}=[];
+    public static BodySurfaceSource Merge(IEnumerable<(Vector3[] Points,int[] Indices,GarmentSkinning.Influence[][] Weights,string[] Palette)> parts,string label)=>
+        MergeTagged(parts.Select(p=>(p.Points,p.Indices,p.Weights,p.Palette,false)),label);
+    public static BodySurfaceSource MergeTagged(IEnumerable<(Vector3[] Points,int[] Indices,GarmentSkinning.Influence[][] Weights,string[] Palette,bool Auxiliary)> parts,string label){
+        var points=new List<Vector3>();var indices=new List<int>();var weights=new List<GarmentSkinning.Influence[]>();var aux=new List<bool>();
         var palette=new List<string>();var lookup=new Dictionary<string,int>(StringComparer.Ordinal);
         foreach(var part in parts){
             if(part.Points.Length!=part.Weights.Length||part.Indices.Length%3!=0||part.Palette.Length<1)throw new ArgumentException("Body mesh skin data mismatch");
@@ -22,10 +27,11 @@ public sealed record BodySurfaceSource(Vector3[] Points,int[] Indices,GarmentSki
                 weights.Add(w.Select(x=>new GarmentSkinning.Influence(remap[x.Bone],x.Weight)).ToArray());
             }
             foreach(int i in part.Indices){if(i<0||i>=part.Points.Length)throw new ArgumentException("Body index out of range");indices.Add(i+offset);}
+            for(int f=0;f<part.Indices.Length/3;f++)aux.Add(part.Auxiliary);
             if(points.Count>BodySurface.MaxVertices||indices.Count/3>BodySurface.MaxFaces)throw new ArgumentException("Body mesh too large for collision");
         }
         if(indices.Count<3)throw new ArgumentException("No body skin faces");
-        return new(points.ToArray(),indices.ToArray(),weights.ToArray(),palette.ToArray(),label);
+        return new(points.ToArray(),indices.ToArray(),weights.ToArray(),palette.ToArray(),label){AuxiliaryFaces=aux.Any(x=>x)?aux.ToArray():[]};
     }
     // Lower torso and legs: the region a skirt can touch. Upper body, arms and
     // head are dropped so the collider stays small.
@@ -40,8 +46,8 @@ public sealed record BodySurfaceSource(Vector3[] Points,int[] Indices,GarmentSki
     public BodySurfaceSource LowerBody(float minimumWeight=.5f){
         var lower=Palette.Select(IsLowerBodyBone).ToArray();
         var keep=Weights.Select(w=>w.Where(x=>lower[x.Bone]).Sum(x=>x.Weight)>=minimumWeight).ToArray();
-        var faces=new List<int>();
-        for(int i=0;i<Indices.Length;i+=3)if(keep[Indices[i]]||keep[Indices[i+1]]||keep[Indices[i+2]])faces.AddRange(Indices.AsSpan(i,3).ToArray());
+        var faces=new List<int>();var aux=new List<bool>();
+        for(int i=0;i<Indices.Length;i+=3)if(keep[Indices[i]]||keep[Indices[i+1]]||keep[Indices[i+2]]){faces.AddRange(Indices.AsSpan(i,3).ToArray());aux.Add(AuxiliaryFaces.Length>0&&AuxiliaryFaces[i/3]);}
         if(faces.Count<3)throw new ArgumentException("Body skin has no lower-body faces (no j_kosi/j_asi weights)");
         // Compact unused vertices so skinning cost follows the kept region.
         var map=Enumerable.Repeat(-1,Points.Length).ToArray();var pts=new List<Vector3>();var ws=new List<GarmentSkinning.Influence[]>();
@@ -50,7 +56,7 @@ public sealed record BodySurfaceSource(Vector3[] Points,int[] Indices,GarmentSki
             int v=faces[i];if(map[v]<0){map[v]=pts.Count;pts.Add(Points[v]);ws.Add(Weights[v]);}
             outIdx[i]=map[v];
         }
-        return new(pts.ToArray(),outIdx,ws.ToArray(),Palette,Label);
+        return new(pts.ToArray(),outIdx,ws.ToArray(),Palette,Label){AuxiliaryFaces=aux.Any(x=>x)?aux.ToArray():[]};
     }
     public int[] DominantBones()=>Weights.Select(w=>w.Length==0?-1:w.MaxBy(x=>x.Weight).Bone).ToArray();
 }

@@ -107,6 +107,29 @@ public static class GpuVertexPatch {
             push[i]=memory[i];
         }
     }
+    // 0.5.53: pleats fold layers on top of each other. Pushing one layer and
+    // not the one lying on it makes them swap depth (flicker), so a push is
+    // shared with every movable vertex within radius (rest space), fading with distance.
+    public static int[][] Neighbours(Vector3[] rest,float radius){
+        float r2=radius*radius;var lists=new List<int>[rest.Length];
+        for(int i=0;i<rest.Length;i++)lists[i]=[];
+        for(int i=0;i<rest.Length;i++)for(int j=i+1;j<rest.Length;j++)
+            if(Vector3.DistanceSquared(rest[i],rest[j])<r2){lists[i].Add(j);lists[j].Add(i);}
+        return lists.Select(x=>x.ToArray()).ToArray();
+    }
+    public static void SpreadPush(Vector3[] push,Vector3[] rest,int[][] neighbours,bool[] movable,float radius){
+        if(push.Length!=rest.Length||neighbours.Length!=rest.Length||movable.Length!=rest.Length)throw new ArgumentException("Spread input mismatch");
+        var source=(Vector3[])push.Clone();
+        for(int i=0;i<source.Length;i++){
+            if(source[i]==Vector3.Zero)continue;
+            foreach(int j in neighbours[i]){
+                if(!movable[j])continue;
+                float w=1-Vector3.Distance(rest[i],rest[j])/radius;if(w<=0)continue;
+                var candidate=source[i]*w;
+                if(candidate.LengthSquared()>push[j].LengthSquared())push[j]=candidate;
+            }
+        }
+    }
     public delegate bool SkinProbe(Vector3 p,out float signed,out Vector3 normal);
     public static int PushFacesOut(Vector3[] current,Vector3[] rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2,bool requireAllMovable=false,float maxLift=float.PositiveInfinity){
         if(rest.Length!=current.Length||movable.Length!=current.Length||indices.Length%3!=0)throw new ArgumentException("Face push input mismatch");

@@ -24,20 +24,46 @@ public sealed partial class Plugin {
         return m.Success?int.Parse(m.Groups[1].Value):0;
     }
     void ResetRacialDeform(){racialKey="";garmentDeform=null;bodyDeform=null;}
+    // 0.5.53: the solver's rest shape (edge lengths, bending) must be the
+    // deformed one too; with the c0201 shape the cloth was too small around
+    // the wider c1401 hips and pulled the skirt inward.
+    Dictionary<string,Matrix4x4>? garmentRestDeform;
+    bool racialRest=true;
+    Vector3[] DeformedBind(Vector3[] points,GarmentSkinning.Influence[][] weights,string[] palette,Dictionary<string,Matrix4x4>? deform){
+        var reference=garmentBoneProbe.SkinReference;
+        if(!racialRest||deform==null||reference.Length==0||weights.Length!=points.Length)return points;
+        try{return GarmentSkinning.Skin(points,weights,palette,reference,reference,deform);}catch(ArgumentException){return points;}
+    }
+    Vector3[] GarmentRestPoints(LiftMesh mesh)=>DeformedBind(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,garmentDeform);
+    void RebuildGarmentRest(LiftMesh mesh){
+        garmentRestDeform=garmentDeform;
+        try{
+            var weightPins=garmentWeightPins&&mesh.SkinWeights.Length==mesh.Points.Length?SkirtFit.WeightPins(mesh.SkinPalette,mesh.SkinWeights):null;
+            var feel=garment?.Feel;
+            garment=new GarmentXpbd(GarmentRestPoints(mesh),mesh.Indices,mesh.VertexMask(),garmentAnchor,garmentWeld,weightPins);
+            if(feel!=null)garment.Feel=feel;
+            PrepareBodySurface(mesh);RestartGarment(true);garmentPoseInterrupted=true;
+        }catch(Exception ex){garmentStatus="Rest rebuild failed: "+ex.Message;}
+    }
     // Cheap when nothing changed; called before every garment/body skin.
     void RefreshRacialDeform(){
         var reference=garmentBoneProbe.SkinReference;
         racialActorRace=GarmentSourceAddress() is {} a?SkeletonProbe.ActorRace(a):0;
         int model=racialModelOverride>0?racialModelOverride:garmentModelRace;
         int body=bodyCaptured!=null?bodyCapturedRace:model;
-        string key=$"{racialDeform}|{racialInheritParent}|{racialActorRace}|{model}|{body}|{reference.Length}";
+        if(!racialDeform){
+            if(racialKey!="off"){racialKey="off";garmentDeform=null;bodyDeform=null;}
+            racialStatus=T("種族體型修正已關閉","Racial deformation off");return;
+        }
+        // A pose reset clears the sampled rig for a moment: keep the last
+        // result instead of dropping it (each change rebuilds the solver).
+        if(reference.Length==0||racialActorRace==0||model==0){
+            if(garmentDeform==null&&racialKey.Length==0)racialStatus=T($"等待資料：角色 c{racialActorRace:D4}｜模型 c{model:D4}（路徑讀不到種族時可手動填）",$"Waiting: actor c{racialActorRace:D4} | model c{model:D4} (enter the model race if the path has none)");
+            return;
+        }
+        string key=$"{racialInheritParent}|{racialActorRace}|{model}|{body}";
         if(key==racialKey)return;
         racialKey=key;garmentDeform=null;bodyDeform=null;
-        if(!racialDeform){racialStatus=T("種族體型修正已關閉","Racial deformation off");return;}
-        if(reference.Length==0||racialActorRace==0||model==0){
-            racialStatus=T($"等待資料：角色 c{racialActorRace:D4}｜模型 c{model:D4}（路徑讀不到種族時可手動填）",$"Waiting: actor c{racialActorRace:D4} | model c{model:D4} (enter the model race if the path has none)");
-            racialKey="";return;
-        }
         try{
             racialPbd??=RacialDeformer.Parse(data.GetFile("chara/xls/boneDeformer/human.pbd")?.Data??throw new InvalidOperationException("human.pbd not found"));
             var names=reference.Select(b=>b.Name).ToArray();
@@ -57,6 +83,7 @@ public sealed partial class Plugin {
         if(racialStatus.Length>0)ImGui.TextWrapped(racialStatus);
         if(racialDeform&&ImGui.Checkbox(T("修正表沒列出的骨骼（例如裙骨）沿用父骨骼的修正（0.5.52 起預設關閉）","Bones the deformer does not list (e.g. skirt bones) use their parent's matrix (0.5.49, toggle to compare)"),ref racialInheritParent))
             {ResetRacialDeform();RestartGarment(true);garmentPoseInterrupted=true;}
+        if(racialDeform&&ImGui.Checkbox(T("物理的原始形狀也套用修正（0.5.53，避免布料太小把裙子往內拉）","Apply it to the solver's rest shape too (0.5.53, stops a too-small cloth pulling the skirt in)"),ref racialRest))garmentRestDeform=new();
         if(racialDeform&&ImGui.InputInt(T("模型種族代碼（0＝依路徑自動，例如 201）","Model race code (0 = from path, e.g. 201)"),ref racialModelOverride))
             {racialModelOverride=Math.Clamp(racialModelOverride,0,9999);ResetRacialDeform();RestartGarment(true);garmentPoseInterrupted=true;}
     }

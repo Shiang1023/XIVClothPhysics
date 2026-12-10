@@ -202,10 +202,11 @@ public sealed partial class Plugin {
         try{
             if(current.Role!=MeshRole.EquipmentCandidate&&current.Role!=MeshRole.Cloth)throw new ArgumentException("Only confirmed equipment-cloth candidates are supported");
             var weightPins=garmentWeightPins&&current.SkinWeights.Length==current.Points.Length?SkirtFit.WeightPins(current.SkinPalette,current.SkinWeights):null;
-            garment=new GarmentXpbd(current.Points,current.Indices,current.VertexMask(),garmentAnchor,garmentWeld,weightPins);
+            garmentModelRace=MdlRace(ModelPathNow);ResetRacialDeform();
+            garment=new GarmentXpbd(GarmentRestPoints(current),current.Indices,current.VertexMask(),garmentAnchor,garmentWeld,weightPins);
+            garmentRestDeform=garmentDeform;
             garmentLo=current.Points[0];garmentHi=garmentLo;foreach(var v in current.Points){garmentLo=Vector3.Min(garmentLo,v);garmentHi=Vector3.Max(garmentHi,v);}
             garmentSource=current;garmentFaces=(bool[])current.SelectedFaces.Clone();
-            garmentModelRace=MdlRace(ModelPathNow);ResetRacialDeform();
             PrepareBodySurface(current);
             RestartGarment();garmentRun=true;garmentStatus="Running indexed garment XPBD preview";RememberEquipment();
             SaveProfile(current);
@@ -213,6 +214,7 @@ public sealed partial class Plugin {
     }
     void StepGarment(){
         c1FreshStep=false;
+        if(garment!=null&&garmentSource!=null&&!ReferenceEquals(garmentRestDeform,garmentDeform))RebuildGarmentRest(garmentSource);
         var g=garment;if(g==null)return;
         garmentActorVelocityValid=false;
         double now=clock.Elapsed.TotalSeconds,elapsed=now-garmentLast;garmentLast=now;

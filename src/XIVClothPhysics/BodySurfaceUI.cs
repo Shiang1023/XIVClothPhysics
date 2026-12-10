@@ -49,8 +49,9 @@ public sealed partial class Plugin {
         else source=CollectBodySkin(garmentMesh.Lod,out status);
         if(source==null){bodySourceStatus=status+" | capture a Bibo+ body/legs model first";return;}
         try{
-            bodySurface=new BodySurface(source.Points,source.Indices,source.DominantBones()){InvertNormals=bodyInvertNormals};
-            bodySurface.Update(source.Points,null,.04f);
+            var bodyRest=DeformedBind(source.Points,source.Weights,source.Palette,bodyDeform);
+            bodySurface=new BodySurface(bodyRest,source.Indices,source.DominantBones()){InvertNormals=bodyInvertNormals};
+            bodySurface.Update(bodyRest,null,.04f);
             bodyActiveSource=source;
             int kosi=Array.IndexOf(source.Palette,"j_kosi");
             bodyHipVertices=kosi<0?0:source.DominantBones().Count(b=>b==kosi);

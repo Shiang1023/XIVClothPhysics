@@ -1361,3 +1361,13 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!float.IsNaN(CapsuleFit.OutsideRadius(new BodyCapsule(Vector3.Zero,Vector3.UnitY,.1f),capRing.Take(3),.005f)))throw new Exception("cap needs enough points");
     Console.WriteLine("PASS pelvis capsule cap: 160 mm -> 115 mm inside a 120 mm waist");
 }
+{
+    // 0.5.53: a push is shared with nearby layers (pleats) and fades with distance.
+    var spreadRest=new[]{Vector3.Zero,new Vector3(0,0,.005f),new Vector3(.02f,0,0),new Vector3(.1f,0,0),new Vector3(0,.01f,0)};
+    var spreadPush=new[]{new Vector3(0,0,.01f),Vector3.Zero,Vector3.Zero,Vector3.Zero,Vector3.Zero};
+    var spreadNb=GpuVertexPatch.Neighbours(spreadRest,.03f);
+    GpuVertexPatch.SpreadPush(spreadPush,spreadRest,spreadNb,[true,true,true,true,false],.03f);
+    if(!(spreadPush[1].Z>.008f&&spreadPush[2].Z>0&&spreadPush[2].Z<spreadPush[1].Z&&spreadPush[3]==Vector3.Zero&&spreadPush[4]==Vector3.Zero&&spreadPush[0].Z==.01f))
+        throw new Exception($"spread push: {string.Join(",",spreadPush)}");
+    Console.WriteLine("PASS spread face push: nearby layers follow, far and pinned do not");
+}

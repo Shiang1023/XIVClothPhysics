@@ -86,7 +86,7 @@ public sealed partial class Plugin {
     string gpuFollowerSummary="",gpuPushStatus="";
     bool gpuFollowers=true,gpuFacePush=true,gpuShowFollowers=true;
     float gpuFaceGap=.003f;
-    bool gpuPushHold=true,gpuPushFreeFacesOnly=true;Vector3[] gpuPushMemory=[];
+    bool gpuPushHold=true,gpuPushFreeFacesOnly=true;int gpuPushPeakCount;float gpuPushPeakMm;double gpuPushPeakTime;Vector3[] gpuPushMemory=[];
     static float GpuSkirtWeight(LiftMesh m,int v){
         float sum=0;
         foreach(var w in m.SkinWeights[v])if(w.Bone>=0&&w.Bone<m.SkinPalette.Length&&m.SkinPalette[w.Bone].StartsWith("j_sk_",StringComparison.Ordinal))sum+=w.Weight;
@@ -136,18 +136,24 @@ public sealed partial class Plugin {
                     normal=default;signed=0;
                     var world=Cloth.World(p,garmentOrigin,garmentRotation);
                     if(!surface.Query(world,.08f,out int face,out _))return false;
-                    surface.Evaluate(world,face,out _,out var skinNormal,out _,out signed);
+                    // 0.5.52: an open skin edge (top of a leg-only skin, shorts
+                    // rim) has no inside; a sample past it is not a contact.
+                    if(!surface.Evaluate(world,face,out _,out var skinNormal,out _,out signed))return false;
                     normal=Vector3.Transform(skinNormal,toLocal);return true;
                 };
                 var before=(Vector3[])local.Clone();
-                int pushed=GpuVertexPatch.PushFacesOut(local,pose.Render,mesh.Indices,movable,probe,garmentSettings.Gap+gpuFaceGap,out float maxPush,requireAllMovable:gpuPushFreeFacesOnly);
+                int pushed=GpuVertexPatch.PushFacesOut(local,pose.Render,mesh.Indices,movable,probe,garmentSettings.Gap+gpuFaceGap,out float maxPush,requireAllMovable:gpuPushFreeFacesOnly,maxLift:.03f);
                 if(gpuPushHold){
                     if(gpuPushMemory.Length!=count)gpuPushMemory=new Vector3[count];
                     var push=new Vector3[count];for(int i=0;i<count;i++)push[i]=local[i]-before[i];
                     GpuVertexPatch.HoldPush(push,gpuPushMemory);
                     for(int i=0;i<count;i++)if(movable[i])local[i]=before[i]+push[i];
                 }
-                gpuPushStatus=T($"｜三角面推出：{pushed} 個頂點，最多 {maxPush*1000:F0} mm",$" | face push: {pushed} vertices, max {maxPush*1000:F0} mm");
+                // Show the largest push of the last ~second so the number does not blink.
+                var nowPush=clock.Elapsed.TotalSeconds;
+                if(pushed>=gpuPushPeakCount||nowPush-gpuPushPeakTime>1){gpuPushPeakCount=pushed;gpuPushPeakMm=maxPush*1000;gpuPushPeakTime=nowPush;}
+                else gpuPushPeakMm=Math.Max(gpuPushPeakMm,maxPush*1000);
+                gpuPushStatus=T($"｜三角面推出（近 1 秒最多）：{gpuPushPeakCount} 個頂點，{gpuPushPeakMm:F0} mm",$" | face push (peak, last second): {gpuPushPeakCount} vertices, {gpuPushPeakMm:F0} mm");
             }
             var delta=new Vector3[count];var moved=new bool[count];
             for(int i=0;i<count;i++)if(movable[i]){delta[i]=Vector3.Transform(local[i]-pose.Render[i],pose.Pelvis);moved[i]=true;}
@@ -198,7 +204,7 @@ public sealed partial class Plugin {
         }
     }
     string GpuDiagnostics()=>string.Join("\n",new[]{
-        "XIV Cloth Physics 0.5.51",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
+        "XIV Cloth Physics 0.5.52",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
         "racial: "+racialStatus+$" | inherit parent {racialInheritParent}",
         $"swap: {(gpuSwap is {} s?$"LOD{s.Lod} {s.ByteWidth} bytes, {s.Slots.Length} slots, {s.Uploads} uploads":"none")}",
         $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} gap {gpuFaceGap*1000:F0}mm",

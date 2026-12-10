@@ -9,7 +9,7 @@ namespace XIVClothPhysics;
 // line up with the real skirt.
 public sealed partial class Plugin {
     RacialDeformer? racialPbd;
-    bool racialDeform=true;
+    bool racialDeform=true,racialInheritParent=true;
     int garmentModelRace,bodyCapturedRace,racialActorRace,racialModelOverride;
     Dictionary<string,Matrix4x4>? garmentDeform,bodyDeform;
     string racialStatus="",racialKey="";
@@ -27,7 +27,7 @@ public sealed partial class Plugin {
         racialActorRace=GarmentSourceAddress() is {} a?SkeletonProbe.ActorRace(a):0;
         int model=racialModelOverride>0?racialModelOverride:garmentModelRace;
         int body=bodyCaptured!=null?bodyCapturedRace:model;
-        string key=$"{racialDeform}|{racialActorRace}|{model}|{body}|{reference.Length}";
+        string key=$"{racialDeform}|{racialInheritParent}|{racialActorRace}|{model}|{body}|{reference.Length}";
         if(key==racialKey)return;
         racialKey=key;garmentDeform=null;bodyDeform=null;
         if(!racialDeform){racialStatus=T("種族體型修正已關閉","Racial deformation off");return;}
@@ -39,10 +39,10 @@ public sealed partial class Plugin {
             racialPbd??=RacialDeformer.Parse(data.GetFile("chara/xls/boneDeformer/human.pbd")?.Data??throw new InvalidOperationException("human.pbd not found"));
             var names=reference.Select(b=>b.Name).ToArray();
             string? Parent(string name){int i=Array.FindIndex(reference,b=>b.Name==name);return i>=0&&reference[i].Parent>=0&&reference[i].Parent<reference.Length?reference[reference[i].Parent].Name:null;}
-            garmentDeform=racialPbd.Compose(model,racialActorRace,names,Parent,out var garmentText);
+            garmentDeform=racialPbd.Compose(model,racialActorRace,names,Parent,out var garmentText,racialInheritParent);
             string bodyText;
             if(body==model){bodyDeform=garmentDeform;bodyText=T("身體同衣物","body: same as garment");}
-            else{bodyDeform=racialPbd.Compose(body,racialActorRace,names,Parent,out bodyText);bodyText=T("身體：","body: ")+bodyText;}
+            else{bodyDeform=racialPbd.Compose(body,racialActorRace,names,Parent,out bodyText,racialInheritParent);bodyText=T("身體：","body: ")+bodyText;}
             racialStatus=T("衣物：","garment: ")+garmentText+" | "+bodyText;
         }catch(Exception ex){racialStatus=T("種族體型修正失敗：","Racial deformation failed: ")+ex.GetBaseException().Message;racialPbd=null;}
     }
@@ -52,6 +52,8 @@ public sealed partial class Plugin {
         }
         RefreshRacialDeform();
         if(racialStatus.Length>0)ImGui.TextWrapped(racialStatus);
+        if(racialDeform&&ImGui.Checkbox(T("修正表沒列出的骨骼（例如裙骨）沿用父骨骼的修正（0.5.49 可關閉比較）","Bones the deformer does not list (e.g. skirt bones) use their parent's matrix (0.5.49, toggle to compare)"),ref racialInheritParent))
+            {ResetRacialDeform();RestartGarment(true);garmentPoseInterrupted=true;}
         if(racialDeform&&ImGui.InputInt(T("模型種族代碼（0＝依路徑自動，例如 201）","Model race code (0 = from path, e.g. 201)"),ref racialModelOverride))
             {racialModelOverride=Math.Clamp(racialModelOverride,0,9999);ResetRacialDeform();RestartGarment(true);garmentPoseInterrupted=true;}
     }

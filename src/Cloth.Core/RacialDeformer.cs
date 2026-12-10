@@ -81,24 +81,25 @@ public sealed class RacialDeformer {
     // Per-bone composite matrix (row-vector: bind * D, then skinning) for every
     // named bone. A bone the deformer step does not list uses its nearest
     // listed ancestor, as the game does.
-    public Dictionary<string,Matrix4x4>? Compose(int modelRace,int actorRace,IReadOnlyList<string> boneNames,Func<string,string?> parentOf,out string status){
+    public Dictionary<string,Matrix4x4>? Compose(int modelRace,int actorRace,IReadOnlyList<string> boneNames,Func<string,string?> parentOf,out string status,bool inheritParent=true){
         var path=Path(modelRace,actorRace);
         if(path==null){status=$"c{modelRace:D4} is not a deformer ancestor of c{actorRace:D4}";return null;}
         if(path.Count==0){status=$"model race c{modelRace:D4} = actor race, no deformation";return null;}
         var steps=path.Select(i=>bones[i]).Where(x=>x!=null).Select(x=>x!).ToList();
         if(steps.Count==0){status="deformer path has no matrices";return null;}
         bool rows=DetectRowsWithTranslation(steps.SelectMany(s=>s.Values));
-        var result=new Dictionary<string,Matrix4x4>(StringComparer.Ordinal);float worst=0;
+        var result=new Dictionary<string,Matrix4x4>(StringComparer.Ordinal);float worst=0;int inherited=0;
         foreach(var bone in boneNames){
             var m=Matrix4x4.Identity;
             foreach(var step in steps){
                 string? at=bone;int guard=0;
-                while(at!=null&&!step.ContainsKey(at)&&guard++<256)at=parentOf(at);
+                while(inheritParent&&at!=null&&!step.ContainsKey(at)&&guard++<256)at=parentOf(at);
                 if(at!=null&&step.TryGetValue(at,out var d))m*=ToMatrix(d,rows);
             }
+            if(steps.Any(s=>!s.ContainsKey(bone))&&!m.IsIdentity)inherited++;
             result[bone]=m;worst=Math.Max(worst,new Vector3(m.M41,m.M42,m.M43).Length());
         }
-        status=$"c{modelRace:D4} -> c{actorRace:D4}: {steps.Count} step(s), {steps.Sum(s=>s.Count)} bone matrices, layout {(rows?"3x4 rows":"4x3 rows")}, max shift {worst*100:F1} cm";
+        status=$"c{modelRace:D4} -> c{actorRace:D4}: {steps.Count} step(s), {steps.Sum(s=>s.Count)} bone matrices, layout {(rows?"3x4 rows":"4x3 rows")}, {inherited} bones use a parent's matrix, max shift {worst*100:F1} cm";
         return result;
     }
 }

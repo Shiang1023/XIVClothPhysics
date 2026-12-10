@@ -97,6 +97,16 @@ public static class GpuVertexPatch {
     // edge midpoints are checked too; where one is inside the skin (deeper
     // than the same spot of the unsimulated skirt, so modelled clipping is
     // tolerated) its movable vertices are pushed out along the skin normal.
+    // 0.5.49: a push may switch on and off between frames (a sample right at the
+    // skin), which flickers. Rise at once, fade out over a few frames.
+    public static void HoldPush(Vector3[] push,Vector3[] memory,float decay=.85f){
+        if(push.Length!=memory.Length)throw new ArgumentException("Push memory mismatch");
+        for(int i=0;i<push.Length;i++){
+            var faded=memory[i]*decay;
+            memory[i]=push[i].LengthSquared()>=faded.LengthSquared()?push[i]:faded.LengthSquared()<1e-10f?Vector3.Zero:faded;
+            push[i]=memory[i];
+        }
+    }
     public delegate bool SkinProbe(Vector3 p,out float signed,out Vector3 normal);
     public static int PushFacesOut(Vector3[] current,Vector3[] rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2){
         if(rest.Length!=current.Length||movable.Length!=current.Length||indices.Length%3!=0)throw new ArgumentException("Face push input mismatch");

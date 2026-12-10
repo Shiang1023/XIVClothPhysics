@@ -1342,3 +1342,14 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(Vector3.Distance(pbdSkinned[0],new(2,0,0))>1e-5f||Vector3.Distance(pbdOffsets[0],new(.05f,0,0))>1e-5f)throw new Exception("skin with racial deformation");
     Console.WriteLine("PASS racial deformer: pbd parse, race path, parent fallback, skin and bind offsets ("+pbdStatus+")");
 }
+{
+    // 0.5.49: held push rises at once and fades instead of flickering off.
+    var holdMemory=new Vector3[1];
+    var holdPush=new[]{new Vector3(0,.01f,0)};GpuVertexPatch.HoldPush(holdPush,holdMemory);
+    if(holdPush[0].Y!=.01f)throw new Exception("held push must rise at once");
+    holdPush=[Vector3.Zero];GpuVertexPatch.HoldPush(holdPush,holdMemory,.5f);
+    if(MathF.Abs(holdPush[0].Y-.005f)>1e-6f)throw new Exception("held push must fade");
+    for(int holdStep=0;holdStep<40;holdStep++){holdPush=[Vector3.Zero];GpuVertexPatch.HoldPush(holdPush,holdMemory,.5f);}
+    if(holdPush[0]!=Vector3.Zero)throw new Exception("held push must reach zero");
+    Console.WriteLine("PASS held face push: rises at once, fades out");
+}

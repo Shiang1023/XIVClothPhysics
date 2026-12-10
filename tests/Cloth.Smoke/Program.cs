@@ -1353,3 +1353,11 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(holdPush[0]!=Vector3.Zero)throw new Exception("held push must reach zero");
     Console.WriteLine("PASS held face push: rises at once, fades out");
 }
+{
+    // 0.5.51: pelvis capsule capped to the garment's own waist ring.
+    var capRing=Enumerable.Range(0,32).Select(k=>new Vector3(.12f*MathF.Cos(k*MathF.Tau/32),0,.12f*MathF.Sin(k*MathF.Tau/32))).ToArray();
+    float capR=CapsuleFit.OutsideRadius(new BodyCapsule(new(0,-.1f,0),new(0,.1f,0),.16f),capRing,.005f);
+    if(MathF.Abs(capR-.115f)>1e-4f)throw new Exception($"pelvis cap radius {capR}");
+    if(!float.IsNaN(CapsuleFit.OutsideRadius(new BodyCapsule(Vector3.Zero,Vector3.UnitY,.1f),capRing.Take(3),.005f)))throw new Exception("cap needs enough points");
+    Console.WriteLine("PASS pelvis capsule cap: 160 mm -> 115 mm inside a 120 mm waist");
+}

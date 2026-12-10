@@ -36,7 +36,7 @@ namespace XIVClothPhysics {
         readonly Pi pi=new(); readonly Cfg config=new(); readonly Client client=new(); readonly Gui gameGui=new(); readonly Stopwatch clock=new();
         LiftMesh? garmentSource; GarmentPoseTimeline.Pose? garmentAppliedPose; int meshSlot; bool open,garmentRun; string skirtWriteStatus="";
         SkeletonProbe garmentBoneProbe=new();
-        string bodySourceStatus="",bodySkinStatus=""; string T(string a,string b)=>a; string loadedPath="",mdlPath=""; object? bodyCaptured; bool garmentPoseInterrupted; void RestartGarment(bool p=false,bool k=false){}
+        string bodySourceStatus="",bodySkinStatus="",garmentPelvisFitStatus=""; string T(string a,string b)=>a; string loadedPath="",mdlPath=""; object? bodyCaptured; bool garmentPoseInterrupted; void RestartGarment(bool p=false,bool k=false){}
         sealed class Dm{ public Fl? GetFile(string p)=>null; } sealed class Fl{ public byte[] Data=[]; } readonly Dm data=new(); void StopSkirtWrite(){} nint? GarmentSourceAddress()=>null;
         void Use(LiftMesh m,GarmentXpbd g,Lumina.Data.Files.MdlFile f){DrawGpuVertexControls(m);PublishGpuVertices(m,g,true);GpuWatch();GpuFollowOff();RememberLodVertexData(f);bool h=HiddenByGame;GpuRestore("x");DrawGpuFollowerOverlay(default);DrawRacialDeformControls();_=GpuDiagnostics();garmentModelRace=MdlRace("a/c0201e0001_dwn.mdl");}
     }

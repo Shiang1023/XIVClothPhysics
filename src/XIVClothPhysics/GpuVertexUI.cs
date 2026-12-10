@@ -38,7 +38,7 @@ public sealed partial class Plugin {
             if(gpuSwap is not {} swap)return;
             bool ok;
             try{ok=swap.Restore();}catch(Exception ex){ok=false;reason+=" | "+ex.GetBaseException().Message;}
-            gpuSwap=null;gpuPending=null;gpuFollow=false;gpuPulse=false;gpuMesh=null;gpuFollowBuiltFor=null;gpuFollowGroups=[];gpuFollowerDelta=[];
+            gpuSwap=null;gpuPending=null;gpuFollow=false;gpuPulse=false;gpuMesh=null;gpuFollowBuiltFor=null;gpuFollowGroups=[];gpuFollowerDelta=[];gpuPushMemory=[];
             gpuStatus=(ok?T("已還原遊戲原本的頂點緩衝：","Restored the game's own vertex buffer: "):T("模型已被遊戲重新載入，只釋放了外掛的複本：","The game reloaded the model; only the plugin's copy was released: "))+reason;
         }
         ForceUiDraw(false);
@@ -86,6 +86,7 @@ public sealed partial class Plugin {
     string gpuFollowerSummary="",gpuPushStatus="";
     bool gpuFollowers=true,gpuFacePush=true,gpuShowFollowers=true;
     float gpuFaceGap=.003f;
+    bool gpuPushHold=true;Vector3[] gpuPushMemory=[];
     static float GpuSkirtWeight(LiftMesh m,int v){
         float sum=0;
         foreach(var w in m.SkinWeights[v])if(w.Bone>=0&&w.Bone<m.SkinPalette.Length&&m.SkinPalette[w.Bone].StartsWith("j_sk_",StringComparison.Ordinal))sum+=w.Weight;
@@ -138,7 +139,14 @@ public sealed partial class Plugin {
                     surface.Evaluate(world,face,out _,out var skinNormal,out _,out signed);
                     normal=Vector3.Transform(skinNormal,toLocal);return true;
                 };
+                var before=(Vector3[])local.Clone();
                 int pushed=GpuVertexPatch.PushFacesOut(local,pose.Render,mesh.Indices,movable,probe,garmentSettings.Gap+gpuFaceGap,out float maxPush);
+                if(gpuPushHold){
+                    if(gpuPushMemory.Length!=count)gpuPushMemory=new Vector3[count];
+                    var push=new Vector3[count];for(int i=0;i<count;i++)push[i]=local[i]-before[i];
+                    GpuVertexPatch.HoldPush(push,gpuPushMemory);
+                    for(int i=0;i<count;i++)if(movable[i])local[i]=before[i]+push[i];
+                }
                 gpuPushStatus=T($"｜三角面推出：{pushed} 個頂點，最多 {maxPush*1000:F0} mm",$" | face push: {pushed} vertices, max {maxPush*1000:F0} mm");
             }
             var delta=new Vector3[count];var moved=new bool[count];
@@ -189,6 +197,12 @@ public sealed partial class Plugin {
             }
         }
     }
+    string GpuDiagnostics()=>string.Join("\n",new[]{
+        "XIV Cloth Physics 0.5.49",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
+        "racial: "+racialStatus+$" | inherit parent {racialInheritParent}",
+        $"swap: {(gpuSwap is {} s?$"LOD{s.Lod} {s.ByteWidth} bytes, {s.Slots.Length} slots, {s.Uploads} uploads":"none")}",
+        $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} hold {gpuPushHold} gap {gpuFaceGap*1000:F0}mm",
+        gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
     void DrawGpuVertexControls(LiftMesh mesh){
         if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.47）","P3: rewrite the real skirt's vertices (experimental, 0.5.47)")))return;
         EnsureGpuDraw();
@@ -246,11 +260,14 @@ public sealed partial class Plugin {
                     float mm=gpuFaceGap*1000;
                     if(ImGui.SliderFloat(T("B 的額外間距 (mm)","Extra gap for B (mm)"),ref mm,0,15,"%.0f"))gpuFaceGap=Math.Clamp(mm,0,15)/1000;
                     if(!BodyMeshWanted)ImGui.TextWrapped(T("B 需要「與實際身體（Bibo+）碰撞」。","B needs body (Bibo+) collision."));
+                    ImGui.Checkbox(T("B 的推出慢慢淡出（0.5.49，防止推出時有時無造成閃爍）","Fade B's push out slowly (0.5.49, stops on/off flicker)"),ref gpuPushHold);
                 }
             }
             if(gpuFollow)ImGui.TextWrapped(T("需要「推薦物理設定」（蒙皮動態固定點＋姿勢同步）。Brio 裙骨寫回會自動關閉，兩者不能同時開。",
                 "Needs the recommended physics (skinned pins + pose sync). Brio skirt-bone writeback is turned off; the two cannot run together."));
             if(ImGui.Button(T("還原遊戲原本的緩衝","Restore the game's buffer")))GpuRestore(T("手動","manual"));
+            ImGui.SameLine();
+            if(ImGui.Button(T("複製診斷資訊","Copy diagnostics")))ImGui.SetClipboardText(GpuDiagnostics());
         }
         if(gpuStatus.Length>0)ImGui.TextWrapped(gpuStatus);
         if(ImGui.CollapsingHeader(T("步驟 1：GPU 緩衝探測（唯讀）","Step 1: GPU buffer probe (read-only)")))DrawVertexBufferProbe();

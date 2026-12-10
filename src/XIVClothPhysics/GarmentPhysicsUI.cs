@@ -40,6 +40,23 @@ public sealed partial class Plugin {
     string garmentStatus="Select a cloth mesh and initialize";
     readonly SkeletonProbe garmentBoneProbe=new();
     BodyCapsule[] garmentLocalCapsules=[];
+    // 0.5.51: without hip skin (e.g. vanilla skirt with its own leg skin only)
+    // the pelvis capsule stays full size and can be fatter than the skirt's own
+    // waist, so the waist pins sit inside it and the skirt is inflated. Cap it
+    // to the pinned (skinned) waist; shrink at once, grow back slowly.
+    bool garmentPelvisFit=true;float garmentPelvisCap=float.NaN;string garmentPelvisFitStatus="";
+    void CapPelvisToGarment(BodyCapsule[] capsules,Vector3[] local,GarmentXpbd solver){
+        if(!garmentPelvisFit||capsules.Length==0){garmentPelvisFitStatus="";return;}
+        var pinned=new List<Vector3>();
+        for(int i=0;i<local.Length&&i<solver.VertexToNode.Length;i++)if(solver.IsPinned(i))pinned.Add(local[i]);
+        float target=CapsuleFit.OutsideRadius(capsules[0],pinned,garmentSettings.Gap+.003f);
+        if(!float.IsFinite(target)){garmentPelvisFitStatus=T("腰部膠囊：固定點太少，未調整","Pelvis capsule: too few pins, unchanged");return;}
+        target=Math.Max(target,.03f);
+        garmentPelvisCap=!float.IsFinite(garmentPelvisCap)||target<garmentPelvisCap?target:garmentPelvisCap+(target-garmentPelvisCap)*.05f;
+        float before=capsules[0].Radius;
+        if(garmentPelvisCap<before)capsules[0]=capsules[0] with{Radius=garmentPelvisCap};
+        garmentPelvisFitStatus=T($"腰部膠囊：{before*1000:F0} mm → {capsules[0].Radius*1000:F0} mm（不超過裙子腰部）",$"Pelvis capsule: {before*1000:F0} mm -> {capsules[0].Radius*1000:F0} mm (kept inside the skirt waist)");
+    }
     double garmentLastValidPose=-1;
     int garmentSampleHz=60;
     readonly GarmentSampleTiming garmentTiming=new();
@@ -127,6 +144,7 @@ public sealed partial class Plugin {
                         if(seam>.02f||max>1f)throw new ArgumentException("Skin target exceeds seam/displacement guard");
                     }
                     garmentSkinNodes=merged;
+                    CapPelvisToGarment(candidate,local,garment);
                     garmentPoseEvidence=garment.InspectPose(merged,candidate,garmentSettings.Gap);
                 }catch(Exception ex){
                     garmentSkinStatus="Skin unavailable: "+ex.Message;garmentSkinNodes=[];
@@ -167,7 +185,7 @@ public sealed partial class Plugin {
         garmentPoseEvidence=null;
         garmentSkinRender=[];garmentSkinNodes=[];garmentAppliedSkin=[];garmentSkinStatus="Skin not sampled";
         bodyLocal=[];bodyValid=[];
-        garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentTiming.ForceNext();garmentLastValidPose=-1;
+        garmentLocalCapsules=[];garmentBoneProbe.Clear();garmentTiming.ForceNext();garmentLastValidPose=-1;garmentPelvisCap=float.NaN;
         if(!preserveCalibration)garmentTiming.Reset();
         garmentPoseInterrupted=false;garmentAlignmentStatus=preserveCalibration?"Calibration retained; waiting for pose":"Standing calibration pending";
     }
@@ -546,6 +564,8 @@ public sealed partial class Plugin {
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
                 ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | solver {garmentMs:F2} ms | max offset {g.MaxDisplacement*1000:F1} mm");
+                if(ImGui.Checkbox(T("腰部膠囊不超過裙子本身的腰圍（0.5.51，原版裙子沒有臀部皮膚時特別需要）","Keep the pelvis capsule inside the skirt's own waist (0.5.51, needed when there is no hip skin, e.g. vanilla skirts)"),ref garmentPelvisFit))garmentPelvisCap=float.NaN;
+                if(garmentPelvisFitStatus.Length>0)ImGui.TextWrapped(garmentPelvisFitStatus);
                 if(garmentPoseEvidence is GarmentXpbd.PoseEvidence brief&&brief.PinnedOverlap>0)ImGui.TextWrapped(T($"注意：{brief.PinnedOverlap} 個固定粒子與碰撞體重疊。",$"Warning: {brief.PinnedOverlap} pinned particles overlap capsule proxies."));
                 if(!garmentRun||garmentPoseInterrupted)ImGui.TextWrapped(garmentSkinStatus);
             }

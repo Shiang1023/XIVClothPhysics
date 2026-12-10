@@ -15,6 +15,20 @@ public readonly record struct BodyCapsule(Vector3 A,Vector3 B,float Radius) {
         return center+Vector3.Normalize(n)*r;
     }
 }
+public static class CapsuleFit {
+    // 0.5.51: largest radius that keeps the given points (the garment's own
+    // skinned waist) outside the capsule by gap; a low percentile ignores strays.
+    public static float OutsideRadius(BodyCapsule c,IEnumerable<Vector3> points,float gap,float percentile=.05f){
+        var axis=c.B-c.A;float l2=axis.LengthSquared();var d=new List<float>();
+        foreach(var p in points){
+            if(!float.IsFinite(p.LengthSquared()))continue;
+            float t=l2>1e-10f?Math.Clamp(Vector3.Dot(p-c.A,axis)/l2,0,1):0;
+            d.Add(Vector3.Distance(p,c.A+t*axis));
+        }
+        if(d.Count<8)return float.NaN;
+        d.Sort();return d[Math.Clamp((int)(percentile*(d.Count-1)),0,d.Count-1)]-gap;
+    }
+}
 public static class BodyPose {
     static bool Valid(Vector3 p)=>float.IsFinite(p.X)&&float.IsFinite(p.Y)&&float.IsFinite(p.Z)&&p.LengthSquared()<100;
     public static bool TryFrame(Vector3 pelvis,Vector3 neck,Vector3 left,Vector3 right,out Vector3 center,out Quaternion rotation){

@@ -1420,3 +1420,18 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(tolPushed!=3||tolKept!=0)throw new Exception($"bind tolerance: pushed {tolPushed}, kept {tolKept}");
     Console.WriteLine("PASS face push with bind-pose tolerance");
 }
+{
+    // 0.5.58: a particle that crosses a leg's centre comes back out on its own side;
+    // one that slides around the skin keeps its new side.
+    var sideLeg=new[]{new BodyCapsule(new(0,0,0),new(0,-.4f,0),.07f)};
+    var sideSolver=new GarmentLegSides();
+    Vector3[] sideP=[new(.08f,-.2f,0),new(.08f,-.2f,0)],sidePrev=(Vector3[])sideP.Clone(),sideV=new Vector3[2];float[] sideW=[1,1];
+    sideSolver.Apply(sideP,sidePrev,sideV,sideW,sideLeg,Vector3.UnitZ,.003f);
+    sideP[0]=new(-.02f,-.2f,0);        // pushed through the middle to the other side
+    sideP[1]=new(0,-.2f,.068f);        // slid around the front, still near the skin
+    sideSolver.Apply(sideP,sidePrev,sideV,sideW,sideLeg,Vector3.UnitZ,.003f);
+    sideP[1]=new(-.068f,-.2f,0);       // continues around to the inner side
+    int sideFix=sideSolver.Apply(sideP,sidePrev,sideV,sideW,sideLeg,Vector3.UnitZ,.003f);
+    if(!(sideP[0].X>.07f&&MathF.Abs(sideP[0].Y+.2f)<1e-5f&&sideP[1].X<-.06f&&sideFix==0))throw new Exception($"leg sides: {sideP[0]} {sideP[1]} fix {sideFix}");
+    Console.WriteLine("PASS leg side memory: crossing corrected, sliding around kept");
+}

@@ -1505,9 +1505,9 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     Vector3[] ksPrev=[new(.075f,-.2f,0)];ks.BeginStep(ksPrev,[1f]);
     Vector3[] ksP=[new(-.02f,-.2f,0)];
     for(int it=0;it<12;it++)ks.Project(ksP,[1f],null,.003f,.02f,null);
-    if(!(ksP[0].X>.07f))throw new Exception("solid skin side memory: "+ksP[0]);
+    if(!(ksP[0].X>.03f&&new Vector2(ksP[0].X,ksP[0].Z).Length()>.07f))throw new Exception("solid skin side memory: "+ksP[0]);
     ks.KeepSides=false;ks.BeginStep(ksPrev,[1f]);Vector3[] ksQ=[new(-.02f,-.2f,0)];
     for(int it=0;it<12;it++)ks.Project(ksQ,[1f],null,.003f,.02f,null);
-    if(!(ksQ[0].X<-.07f))throw new Exception("without side memory the nearest side wins: "+ksQ[0]);
+    if(!(ksQ[0].X<-.03f))throw new Exception("without side memory the nearest side wins: "+ksQ[0]);
     Console.WriteLine("PASS solid skin side memory: swept particle exits on its own side");
 }

@@ -271,16 +271,17 @@ public sealed class BodySdf {
     // check could see it. Each particle keeps, in the segment's own frame, the
     // outward direction it had while it was last outside; if a push would send
     // it out the opposite way, it is pushed back along the remembered side.
-    int[] memorySegment=[];Vector3[] memoryNormal=[];
+    int[] memorySegment=[];Vector3[] memoryNormal=[];float[] startDepth=[];
     public int SideRescues {get;private set;}
     public bool KeepSides {get;set;}=true;
     public void BeginStep(Vector3[] p,float[] w){
         int count=p.Length;
-        if(touch.Length!=count){touch=new int[count];touchNormal=new Vector3[count];memorySegment=new int[count];memoryNormal=new Vector3[count];Array.Fill(memorySegment,-1);}
-        Array.Fill(touch,-1);SideRescues=0;
-        if(!KeepSides)return;
+        if(touch.Length!=count){touch=new int[count];touchNormal=new Vector3[count];memorySegment=new int[count];memoryNormal=new Vector3[count];startDepth=new float[count];Array.Fill(memorySegment,-1);}
+        Array.Fill(touch,-1);SideRescues=0;Array.Fill(startDepth,float.PositiveInfinity);
         for(int i=0;i<count;i++){
             if(w[i]==0||!Query(p[i],out float d,out var n,out int seg))continue;
+            startDepth[i]=d;
+            if(!KeepSides)continue;
             if(d<-.005f)continue;   // already inside: keep the side it had before
             var s=Segments[seg];
             memorySegment[i]=seg;memoryNormal[i]=Vector3.Transform(n,Quaternion.Conjugate(s.R));
@@ -343,6 +344,12 @@ public sealed class BodySdf {
                 // coarse mesh; pushing it out lifted every hugging face and the
                 // whole skirt crept up to the waist. Only deeper than that counts.
                 float sag=Math.Min(span*span/(8*CurveRadius),MaxSag);
+                // Only while the face's corners rest on the skin; corners well
+                // outside with the middle inside is a real pierce.
+                if(sag>1e-5f&&startDepth.Length==p.Length){
+                    float rest=0;for(int i=0;i<count;i++){float v=startDepth[verts[i]];rest+=float.IsFinite(v)?Math.Max(v,0):sag;}
+                    rest/=count;sag*=Math.Clamp(1-rest/sag,0,1);
+                }
                 float need=gap;
                 if(tolerance!=null)for(int i=0;i<count;i++)if(verts[i]<tolerance.Length)need=Math.Min(need,tolerance[verts[i]]);
                 need-=sag;

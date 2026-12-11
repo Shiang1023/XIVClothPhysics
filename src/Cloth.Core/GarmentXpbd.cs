@@ -118,11 +118,10 @@ public sealed class GarmentXpbd {
         if(guide==null||!guide.ContactAware||targets==null||!settings.Body||(capsules==null||capsules.Count==0)&&body==null){
             Array.Fill(contactWeight,1f);return;
         }
-        Array.Fill(requestedWeight,1f);ThroughLegTargets=0;
+        Array.Fill(requestedWeight,1f);
         for(int i=0;i<P.Length;i++)if(W[i]>0){
             float depth=0;var target=Cloth.World(targets[i],o,q);
-            if(ThroughLegCapsules!=null)foreach(var leg in ThroughLegCapsules)
-                if(GarmentLegSides.SegmentDistance(P[i],target,leg)<leg.Radius*.6f&&Vector3.DistanceSquared(P[i],target)>leg.Radius*leg.Radius*.25f){depth=Math.Max(depth,.05f);ThroughLegTargets++;break;}
+            if(throughLeg.Length==P.Length&&throughLeg[i])depth=Math.Max(depth,.05f);
             if(capsules!=null)foreach(var c in capsules)depth=Math.Max(depth,GarmentContacts.Penetration(target,c,settings.Gap));
             // 0.5.32: also stop pulling toward targets that sink into the actual
             // skin (beyond the bind-pose overlap), so guide and skin do not fight.
@@ -176,6 +175,29 @@ public sealed class GarmentXpbd {
     // treated like a sunk target: the guide stops pulling the cloth through.
     public IReadOnlyList<BodyCapsule>? ThroughLegCapsules {get;set;}
     public int ThroughLegTargets {get;private set;}
+    public int UntrapHeldBack {get;private set;}
+    bool[] throughLeg=[];float[] untrapWeight=[];
+    // 0.5.60: computed every step, independent of the contact-aware guide, and
+    // also used to keep "untrap" from walking a buried particle straight
+    // through the leg to a target on the far side (the 0.5.59 miss).
+    float[] UntrapWeights(){
+        UntrapHeldBack=0;
+        if(throughLeg.Length!=P.Length)return W;
+        if(untrapWeight.Length!=P.Length)untrapWeight=new float[P.Length];
+        for(int i=0;i<P.Length;i++){untrapWeight[i]=throughLeg[i]?0:W[i];if(throughLeg[i]&&W[i]>0)UntrapHeldBack++;}
+        return untrapWeight;
+    }
+    void MarkThroughLeg(Vector3[]? targets,Vector3 o,Quaternion q){
+        ThroughLegTargets=0;
+        if(ThroughLegCapsules==null||targets==null){if(throughLeg.Length>0)Array.Clear(throughLeg);return;}
+        if(throughLeg.Length!=P.Length)throughLeg=new bool[P.Length];
+        for(int i=0;i<P.Length;i++){
+            throughLeg[i]=false;if(W[i]==0)continue;
+            var target=Cloth.World(targets[i],o,q);
+            foreach(var leg in ThroughLegCapsules)
+                if(GarmentLegSides.SegmentDistance(P[i],target,leg)<leg.Radius*.6f&&Vector3.DistanceSquared(P[i],target)>leg.Radius*leg.Radius*.25f){throughLeg[i]=true;ThroughLegTargets++;break;}
+        }
+    }
     public int SelfPairs=>contacts.SelfPairs;
     public float Inverted {get;private set;}
     public int TetherClamps {get;private set;}
@@ -364,6 +386,7 @@ public sealed class GarmentXpbd {
         if(sideActive)sideContacts.Begin(P,W,capsules!,dt,s.Gap,sideLimit);else sideContacts.Clear();
         RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
         SurfaceProjections=0;SurfaceResidual=null;
+        MarkThroughLeg(targets,o,q);
         UpdateContactWeights(dt,s,o,q,capsules,targets,guide,meshActive&&SkinAwareGuide?bodySurface:null);
         BodyContacts=SelfContacts=0;MaxBodyPenetration=0;Array.Clear(contactNormals);
         var rootVelocity=(o-frameOrigin)/dt;
@@ -433,7 +456,7 @@ public sealed class GarmentXpbd {
                 targetWorld=bodyTargets;
             }
             bodySurface!.Detect(P,W,bodyBand,targetWorld);
-            if(targetWorld!=null&&bodySurface.Untrap(P,Prev,W,targetWorld,bodyBand,.02f)>0)bodySurface.Detect(P,W,bodyBand,targetWorld);
+            if(targetWorld!=null&&bodySurface.Untrap(P,Prev,UntrapWeights(),targetWorld,bodyBand,.02f)>0)bodySurface.Detect(P,W,bodyBand,targetWorld);
         }
         if(s.Self&&CachedSelfContacts)contacts.SelfDetect(P,Rest,W,selfGap,.01f);
         frameOrigin=o;frameRotation=q;

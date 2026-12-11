@@ -124,7 +124,7 @@ public sealed class GarmentXpbd {
             if(capsules!=null)foreach(var c in capsules)depth=Math.Max(depth,GarmentContacts.Penetration(target,c,settings.Gap));
             // 0.5.32: also stop pulling toward targets that sink into the actual
             // skin (beyond the bind-pose overlap), so guide and skin do not fight.
-            if(body!=null&&body.Query(target,.045f,out _,out float sd)){
+            if(body!=null&&body.Query(target,DeepTargetRadius,out _,out float sd)){
                 float need=Math.Min(settings.Gap,body.RestOverlap!=null&&body.RestOverlap.Length==P.Length?body.RestOverlap[i]:settings.Gap);
                 depth=Math.Max(depth,need-sd);
             }
@@ -165,6 +165,10 @@ public sealed class GarmentXpbd {
     // Self-contact pairs gathered once per step (plugin turns this on).
     public bool CachedSelfContacts {get;set;}
     public bool SkinAwareGuide {get;set;}
+    // 0.5.57: how deep below the skin a sunk guide target is still noticed (was
+    // fixed 4.5 cm; thick Bibo+ thighs hide targets deeper than that, and the
+    // guide then pulled the hem straight into the leg).
+    public float DeepTargetRadius {get;set;}=.045f;
     public int SelfPairs=>contacts.SelfPairs;
     public float Inverted {get;private set;}
     public int TetherClamps {get;private set;}

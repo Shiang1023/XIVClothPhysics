@@ -44,7 +44,7 @@ public sealed partial class Plugin {
     // the pelvis capsule stays full size and can be fatter than the skirt's own
     // waist, so the waist pins sit inside it and the skirt is inflated. Cap it
     // to the pinned (skinned) waist; shrink at once, grow back slowly.
-    bool garmentPelvisFit=true;float garmentPelvisCap=float.NaN;string garmentPelvisFitStatus="";
+    bool garmentPelvisFit=true,garmentDeepTargets=true,bodyAutoFit=true;object? bodyAutoFitFor;float garmentPelvisCap=float.NaN;string garmentPelvisFitStatus="";
     void CapPelvisToGarment(BodyCapsule[] capsules,Vector3[] local,GarmentXpbd solver){
         if(!garmentPelvisFit||capsules.Length==0){garmentPelvisFitStatus="";return;}
         var pinned=new List<Vector3>();
@@ -145,6 +145,9 @@ public sealed partial class Plugin {
                     }
                     garmentSkinNodes=merged;
                     CapPelvisToGarment(candidate,local,garment);
+                    if(bodyAutoFit&&bodyActiveSource!=null&&!ReferenceEquals(bodyAutoFitFor,bodyActiveSource)&&bodyLocal.Length==bodyActiveSource.Points.Length&&garmentLocalCapsules.Length==5){
+                        FitCapsulesToBody();bodyAutoFitFor=bodyActiveSource;
+                    }
                     garmentPoseEvidence=garment.InspectPose(merged,candidate,garmentSettings.Gap);
                 }catch(Exception ex){
                     garmentSkinStatus="Skin unavailable: "+ex.Message;garmentSkinNodes=[];
@@ -311,7 +314,7 @@ public sealed partial class Plugin {
                 Vector3[]? subSkin=null;
                 var stepBody=StepBodySurface();
                 g.Feel=garmentFeel;bool skinFirst=garmentSkinFirst&&stepBody!=null;
-                g.CachedSelfContacts=garmentFastSelf;g.SkinAwareGuide=skinFirst;
+                g.CachedSelfContacts=garmentFastSelf;g.SkinAwareGuide=skinFirst;g.DeepTargetRadius=garmentDeepTargets?.09f:.045f;
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd&&!skinFirst,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
@@ -566,6 +569,9 @@ public sealed partial class Plugin {
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
                 ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | solver {garmentMs:F2} ms | max offset {g.MaxDisplacement*1000:F1} mm");
+                ImGui.Checkbox(T("偵測更深的下沉目標（0.5.57：大腿較粗時，骨骼帶動的裙擺目標深陷大腿內也能察覺，不再把布料拉進腿裡）","Notice deeper sunk targets (0.5.57: with thick thighs, hem targets deep inside the leg are noticed and no longer pull the cloth in)"),ref garmentDeepTargets);
+                if(ImGui.Checkbox(T("自動依實際體表擬合膠囊半徑（0.5.57，大腿較粗的 Bibo+ 需要）","Fit capsule radii to the actual skin automatically (0.5.57, needed for thicker Bibo+ thighs)"),ref bodyAutoFit))bodyAutoFitFor=null;
+                if(bodyAutoFit&&bodyFitStatus.Length>0)ImGui.TextWrapped(bodyFitStatus);
                 if(ImGui.Checkbox(T("腰部膠囊不超過裙子本身的腰圍（0.5.51，原版裙子沒有臀部皮膚時特別需要）","Keep the pelvis capsule inside the skirt's own waist (0.5.51, needed when there is no hip skin, e.g. vanilla skirts)"),ref garmentPelvisFit))garmentPelvisCap=float.NaN;
                 if(garmentPelvisFitStatus.Length>0)ImGui.TextWrapped(garmentPelvisFitStatus);
                 if(garmentPoseEvidence is GarmentXpbd.PoseEvidence brief&&brief.PinnedOverlap>0)ImGui.TextWrapped(T($"注意：{brief.PinnedOverlap} 個固定粒子與碰撞體重疊。",$"Warning: {brief.PinnedOverlap} pinned particles overlap capsule proxies."));

@@ -131,8 +131,12 @@ public static class GpuVertexPatch {
         }
     }
     public delegate bool SkinProbe(Vector3 p,out float signed,out Vector3 normal);
-    public static int PushFacesOut(Vector3[] current,Vector3[] rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2,bool requireAllMovable=false,float maxLift=float.PositiveInfinity){
-        if(rest.Length!=current.Length||movable.Length!=current.Length||indices.Length%3!=0)throw new ArgumentException("Face push input mismatch");
+    // 0.5.57: tolerance (per vertex, signed skin distance allowed in the bind
+    // pose) replaces the posed rest check: with legs spread the bone-driven
+    // skirt is itself inside the thigh, so comparing with it excused exactly
+    // the clipping B is meant to fix.
+    public static int PushFacesOut(Vector3[] current,Vector3[]? rest,int[] indices,bool[] movable,SkinProbe probe,float gap,out float maxPush,int iterations=2,bool requireAllMovable=false,float maxLift=float.PositiveInfinity,float[]? tolerance=null){
+        if(rest!=null&&rest.Length!=current.Length||tolerance!=null&&tolerance.Length!=current.Length||movable.Length!=current.Length||indices.Length%3!=0)throw new ArgumentException("Face push input mismatch");
         maxPush=0;var pushed=new bool[current.Length];
         var len=new float[current.Length];var vec=new Vector3[current.Length];
         Span<int> verts=stackalloc int[3];
@@ -144,14 +148,15 @@ public static class GpuVertexPatch {
                 for(int sample=0;sample<4;sample++){
                     int count;Vector3 p,q;
                     switch(sample){
-                        case 0:p=(current[a]+current[b]+current[c])/3;q=(rest[a]+rest[b]+rest[c])/3;verts[0]=a;verts[1]=b;verts[2]=c;count=3;break;
-                        case 1:p=(current[a]+current[b])/2;q=(rest[a]+rest[b])/2;verts[0]=a;verts[1]=b;count=2;break;
-                        case 2:p=(current[b]+current[c])/2;q=(rest[b]+rest[c])/2;verts[0]=b;verts[1]=c;count=2;break;
-                        default:p=(current[c]+current[a])/2;q=(rest[c]+rest[a])/2;verts[0]=c;verts[1]=a;count=2;break;
+                        case 0:p=(current[a]+current[b]+current[c])/3;q=rest==null?p:(rest[a]+rest[b]+rest[c])/3;verts[0]=a;verts[1]=b;verts[2]=c;count=3;break;
+                        case 1:p=(current[a]+current[b])/2;q=rest==null?p:(rest[a]+rest[b])/2;verts[0]=a;verts[1]=b;count=2;break;
+                        case 2:p=(current[b]+current[c])/2;q=rest==null?p:(rest[b]+rest[c])/2;verts[0]=b;verts[1]=c;count=2;break;
+                        default:p=(current[c]+current[a])/2;q=rest==null?p:(rest[c]+rest[a])/2;verts[0]=c;verts[1]=a;count=2;break;
                     }
                     if(!probe(p,out float signed,out var normal)||signed>=gap)continue;
                     float allowed=gap;
-                    if(probe(q,out float restSigned,out _))allowed=Math.Min(gap,restSigned);
+                    if(tolerance!=null){for(int k=0;k<count;k++)allowed=Math.Min(allowed,tolerance[verts[k]]);}
+                    else if(rest!=null&&probe(q,out float restSigned,out _))allowed=Math.Min(gap,restSigned);
                     float lift=allowed-signed;if(lift<=1e-4f||lift>maxLift)continue;   // a huge lift means the wrong side of the skin
                     for(int i=0;i<count;i++){int v=verts[i];if(movable[v]&&lift>len[v]){len[v]=lift;vec[v]=normal*lift;}}
                 }

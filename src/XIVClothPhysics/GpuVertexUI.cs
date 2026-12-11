@@ -86,7 +86,7 @@ public sealed partial class Plugin {
     string gpuFollowerSummary="",gpuPushStatus="";
     bool gpuFollowers=true,gpuFacePush=true,gpuShowFollowers=true;
     float gpuFaceGap=.003f;
-    bool gpuPushHold=true,gpuPushFreeFacesOnly=true,gpuPushSpread=true,gpuPushSkinOnly=true,gpuShowPush=true;Vector3[] gpuPushShown=[];LiftMesh? gpuSpreadFor;int[][] gpuSpreadNeighbours=[];int gpuPushPeakCount;float gpuPushPeakMm;double gpuPushPeakTime;Vector3[] gpuPushMemory=[];
+    bool gpuPushHold=true,gpuPushFreeFacesOnly=true,gpuPushSpread=true,gpuPushSkinOnly=true,gpuShowPush=true,gpuPushBindTolerance=true;float gpuPushMaxLift=.045f;Vector3[] gpuPushShown=[];LiftMesh? gpuSpreadFor;int[][] gpuSpreadNeighbours=[];int gpuPushPeakCount;float gpuPushPeakMm;double gpuPushPeakTime;Vector3[] gpuPushMemory=[];
     static float GpuSkirtWeight(LiftMesh m,int v){
         float sum=0;
         foreach(var w in m.SkinWeights[v])if(w.Bone>=0&&w.Bone<m.SkinPalette.Length&&m.SkinPalette[w.Bone].StartsWith("j_sk_",StringComparison.Ordinal))sum+=w.Weight;
@@ -145,7 +145,12 @@ public sealed partial class Plugin {
                     normal=Vector3.Transform(skinNormal,toLocal);return true;
                 };
                 var before=(Vector3[])local.Clone();
-                int pushed=GpuVertexPatch.PushFacesOut(local,pose.Render,mesh.Indices,movable,probe,garmentSettings.Gap+gpuFaceGap,out float maxPush,requireAllMovable:gpuPushFreeFacesOnly,maxLift:.03f);
+                float[]? tolerance=null;
+                if(gpuPushBindTolerance){
+                    tolerance=new float[count];var overlap=surface.RestOverlap;
+                    for(int i=0;i<count;i++){int node=i<solver.VertexToNode.Length?solver.VertexToNode[i]:-1;tolerance[i]=overlap!=null&&node>=0&&node<overlap.Length?overlap[node]:float.PositiveInfinity;}
+                }
+                int pushed=GpuVertexPatch.PushFacesOut(local,gpuPushBindTolerance?null:pose.Render,mesh.Indices,movable,probe,garmentSettings.Gap+gpuFaceGap,out float maxPush,requireAllMovable:gpuPushFreeFacesOnly,maxLift:gpuPushMaxLift,tolerance:tolerance);
                 if(gpuPushHold||gpuPushSpread){
                     var push=new Vector3[count];for(int i=0;i<count;i++)push[i]=local[i]-before[i];
                     if(gpuPushSpread){
@@ -221,13 +226,13 @@ public sealed partial class Plugin {
         }
     }
     string GpuDiagnostics()=>string.Join("\n",new[]{
-        "XIV Cloth Physics 0.5.56",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
+        "XIV Cloth Physics 0.5.57",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
         "racial: "+racialStatus+$" | inherit parent {racialInheritParent}",
         $"swap: {(gpuSwap is {} s?$"LOD{s.Lod} {s.ByteWidth} bytes, {s.Slots.Length} slots, {s.Uploads} uploads":"none")}",
-        $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} skin-only {gpuPushSkinOnly} hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} spread {gpuPushSpread} gap {gpuFaceGap*1000:F0}mm",
-        garmentPelvisFitStatus,gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
+        $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} skin-only {gpuPushSkinOnly} bind-tol {gpuPushBindTolerance} maxlift {gpuPushMaxLift*100:F1}cm hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} spread {gpuPushSpread} gap {gpuFaceGap*1000:F0}mm",
+        garmentPelvisFitStatus,bodyFitStatus,$"deep targets {garmentDeepTargets} autofit {bodyAutoFit}",gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
     void DrawGpuVertexControls(LiftMesh mesh){
-        if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.56）","P3: rewrite the real skirt's vertices (experimental, 0.5.56)")))return;
+        if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.57）","P3: rewrite the real skirt's vertices (experimental, 0.5.57)")))return;
         EnsureGpuDraw();
         ImGui.TextWrapped(T("不再透過 12 根裙骨，而是把物理結果直接寫進遊戲的頂點緩衝，讓實際裙子照綠線變形。遊戲原本的緩衝不能改，所以先換成一份可寫的複本；隨時可以還原。",
             "Instead of the 12 skirt bones, the physics result is written straight into the game's vertex buffer so the real skirt follows the green wireframe. The game's buffer is read-only, so it is swapped for a writable copy; restore at any time."));
@@ -287,6 +292,9 @@ public sealed partial class Plugin {
                     ImGui.Checkbox(T("B 只檢查三個頂點都會動的面（0.5.50，避開接在固定區／安全褲上的面）","B checks only faces whose three vertices all move (0.5.50, skips faces attached to pinned areas / shorts)"),ref gpuPushFreeFacesOnly);
                     ImGui.Checkbox(T("B 的推出分給 3 cm 內的鄰近頂點（0.5.53，百褶疊在一起的布層一起動，避免閃爍）","Share B's push with vertices within 3 cm (0.5.53, folded pleat layers move together, no flicker)"),ref gpuPushSpread);
                     ImGui.Checkbox(T("B 只對真正的皮膚，忽略衣物模型內的安全褲／腿部（0.5.54）","B uses real skin only, ignoring shorts/legs inside the garment model (0.5.54)"),ref gpuPushSkinOnly);
+                    ImGui.Checkbox(T("B 只容許模型「原本姿勢」就有的穿插（0.5.57；之前會連張腿時骨骼帶出的穿模也一起容許，等於沒推）","B tolerates only clipping the model has in its bind pose (0.5.57; before, it also excused the clipping the bones cause when the legs spread)"),ref gpuPushBindTolerance);
+                    float liftCm=gpuPushMaxLift*100;
+                    if(ImGui.SliderFloat(T("B 單次最多推出 (cm)（太大可能從大腿另一側推出）","B max push (cm) (too large may push out the far side of the thigh)"),ref liftCm,1,8,"%.1f"))gpuPushMaxLift=Math.Clamp(liftCm,1,8)/100;
                     ImGui.Checkbox(T("顯示 B 推出的位置（紅點，需開啟即時線框）","Show where B pushes (red dots; needs the live wireframe)"),ref gpuShowPush);
                 }
             }

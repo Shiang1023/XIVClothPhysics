@@ -1409,3 +1409,14 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     for(int i=0;i<2;i++)if(Vector3.Distance(drRest[i],drSkin[i])>1e-4f)throw new Exception($"deformed rest {drRest[i]} vs bind-pose skin {drSkin[i]}");
     Console.WriteLine("PASS deformed rest matches bind-pose skinning");
 }
+{
+    // 0.5.57: bind-pose tolerance pushes posed clipping out but keeps authored overlap.
+    GpuVertexPatch.SkinProbe tolProbe=(Vector3 p,out float signed,out Vector3 normal)=>{
+        float l=p.Length();normal=l>1e-6f?p/l:Vector3.UnitZ;signed=l-.07f;return l<.15f;};
+    var tolPoints=new[]{new Vector3(-.1f,0,.03f),new Vector3(.1f,0,.03f),new Vector3(0,.1f,.03f)};
+    int tolPushed=GpuVertexPatch.PushFacesOut(tolPoints,null,[0,1,2],[true,true,true],tolProbe,.003f,out _,4,tolerance:[float.PositiveInfinity,float.PositiveInfinity,float.PositiveInfinity]);
+    var tolKeep=new[]{new Vector3(-.1f,0,.03f),new Vector3(.1f,0,.03f),new Vector3(0,.1f,.03f)};
+    int tolKept=GpuVertexPatch.PushFacesOut(tolKeep,null,[0,1,2],[true,true,true],tolProbe,.003f,out _,4,tolerance:[-.05f,-.05f,-.05f]);
+    if(tolPushed!=3||tolKept!=0)throw new Exception($"bind tolerance: pushed {tolPushed}, kept {tolKept}");
+    Console.WriteLine("PASS face push with bind-pose tolerance");
+}

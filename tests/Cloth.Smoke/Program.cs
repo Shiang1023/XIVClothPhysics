@@ -1511,3 +1511,18 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(ksQ[0].X<-.03f))throw new Exception("without side memory the nearest side wins: "+ksQ[0]);
     Console.WriteLine("PASS solid skin side memory: swept particle exits on its own side");
 }
+{
+    // 0.5.65: a sheet resting across a thigh with all vertices outside but its
+    // middle sunk 1 cm into the leg is lifted by face/edge samples.
+    var fcPts=new List<Vector3>();var fcIdx=new List<int>();
+    for(int r=0;r<17;r++)for(int k=0;k<24;k++){float a=k*MathF.Tau/24;fcPts.Add(new(.07f*MathF.Cos(a),-.4f*r/16,.07f*MathF.Sin(a)));}
+    for(int r=0;r<16;r++)for(int k=0;k<24;k++){int a0=r*24+k,a1=r*24+(k+1)%24,b0=a0+24,b1=a1+24;fcIdx.AddRange([a0,b0,a1,a1,b0,b1]);}
+    var fcRest=fcPts.ToArray();var fc=BodySdf.Build(fcRest,fcIdx.ToArray(),new int[fcRest.Length]);fc.Update(fcRest,null);
+    Vector3[] fcP=[new(.06f,-.1f,-.15f),new(.06f,-.1f,.15f),new(.06f,-.3f,.15f),new(.06f,-.3f,-.15f)];
+    (int,int,int)[] fcFaces=[(0,1,2),(0,2,3)];float[] fcW=[1,1,1,1];
+    fc.BeginStep(fcP,fcW);fc.BeginFaces(fcP,fcW,fcFaces);
+    for(int it=0;it<12;it++){fc.ProjectFaces(fcP,fcW,fcFaces,null,.003f,.02f,null);fc.Project(fcP,fcW,null,.003f,.02f,null);}
+    var fcMid=(fcP[0]+fcP[1])*.5f;
+    if(!(new Vector2(fcMid.X,fcMid.Z).Length()>=.069f&&fc.FaceContacts>0))throw new Exception($"face contact: mid {fcMid}, contacts {fc.FaceContacts}");
+    Console.WriteLine("PASS solid skin face contact lifts a sheet off the thigh");
+}

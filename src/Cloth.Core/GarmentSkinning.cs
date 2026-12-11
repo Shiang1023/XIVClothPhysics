@@ -76,6 +76,22 @@ public static class GarmentSkinning {
     }
     // 0.5.48: optional racial pre-bone deformation (bind * D before skinning).
     static Matrix4x4 Deform(IReadOnlyDictionary<string,Matrix4x4>? deform,string name)=>deform!=null&&deform.TryGetValue(name,out var d)?d:Matrix4x4.Identity;
+    // 0.5.56: the deformed bind shape, sum of w * (p * D_bone). No skeleton is
+    // involved (0.5.53-0.5.55 passed the parent-local reference pose as a
+    // model-space pose here, which scrambled the rest shape).
+    public static Vector3[] DeformBind(Vector3[] points,Influence[][] weights,string[] palette,IReadOnlyDictionary<string,Matrix4x4> deform){
+        if(points.Length!=weights.Length)throw new ArgumentException("Deform input mismatch");
+        var result=new Vector3[points.Length];
+        for(int i=0;i<points.Length;i++){
+            var sum=Vector3.Zero;float total=0;
+            foreach(var w in weights[i]){
+                if(w.Bone<0||w.Bone>=palette.Length||w.Weight<=0)continue;
+                sum+=Vector3.Transform(points[i],Deform(deform,palette[w.Bone]))*w.Weight;total+=w.Weight;
+            }
+            result[i]=total>1e-6f?sum/total:points[i];
+        }
+        return result;
+    }
     static Matrix4x4[] PaletteMatrices(Influence[][] weights,string[] palette,BonePose[] reference,BonePose[] current,IReadOnlyDictionary<string,Matrix4x4>? deform=null){
         if(reference.Length!=current.Length||palette.Length<1)throw new ArgumentException("Skin rig mismatch");
         var bind=BindModel(reference);

@@ -1481,3 +1481,18 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(sdfR>.07f&&Vector3.Dot(sdfP[0]-sdfAxis,Vector3.Transform(Vector3.UnitX,sdfRot))>0))throw new Exception($"sdf push out: radius {sdfR}");
     Console.WriteLine($"PASS solid skin: tube depth {dMid*1000:F0} mm, follows a moved leg, buried particle pushed out to {sdfR*1000:F0} mm ({sdf.Cells} cells)");
 }
+{
+    // 0.5.63: skin friction carries resting cloth with a moving leg segment.
+    var frPts=new List<Vector3>();var frIdx=new List<int>();
+    for(int r=0;r<17;r++)for(int k=0;k<24;k++){float a=k*MathF.Tau/24;frPts.Add(new(.07f*MathF.Cos(a),-.4f*r/16,.07f*MathF.Sin(a)));}
+    for(int r=0;r<16;r++)for(int k=0;k<24;k++){int a0=r*24+k,a1=r*24+(k+1)%24,b0=a0+24,b1=a1+24;frIdx.AddRange([a0,b0,a1,a1,b0,b1]);}
+    var frRest=frPts.ToArray();var fr=BodySdf.Build(frRest,frIdx.ToArray(),new int[frRest.Length]);
+    fr.Update(frRest,null);
+    // The leg slides 2 cm along +Z (sideways under the cloth resting on its top side at +X).
+    var frMoved=frRest.Select(v=>v+new Vector3(0,0,.02f)).ToArray();fr.Update(frMoved,null);
+    Vector3[] frP=[new(.072f,-.2f,0)],frPrev=[new(.072f,-.2f,0)];
+    fr.BeginStep(1);fr.Project(frP,[1f],null,.003f,.02f,null);
+    fr.Friction(frP,frPrev,[1f],1f);
+    if(!(MathF.Abs(frP[0].Z-.02f)<.002f))throw new Exception("skin friction must carry the cloth: "+frP[0]);
+    Console.WriteLine("PASS skin friction carries cloth with the leg");
+}

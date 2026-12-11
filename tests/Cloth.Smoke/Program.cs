@@ -1394,3 +1394,18 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(seamSolver.VertexToNode[1]!=seamSolver.VertexToNode[3]||seamSolver.VertexToNode[2]!=seamSolver.VertexToNode[4])throw new Exception("solver must still weld the seam");
     Console.WriteLine("PASS seam duplicates stay welded after racial deformation");
 }
+{
+    // 0.5.56: the deformed rest equals skinning in the bind pose (model-space
+    // bind as "current"), for a two-bone chain with a parent-local reference.
+    var drRig=new[]{new GarmentSkinning.BonePose("j_kosi",-1,new(0,1,0),Quaternion.Identity,Vector3.One),
+        new GarmentSkinning.BonePose("j_sk_f_a_l",0,new(0,-.2f,.1f),Quaternion.CreateFromAxisAngle(Vector3.UnitX,.3f),Vector3.One)};
+    var drBind=GarmentSkinning.BindModel(drRig);
+    var drModel=drRig.Select((b,i)=>{Matrix4x4.Decompose(drBind[i],out var sc,out var r,out var t);return b with{Position=t,Rotation=r,Scale=sc};}).ToArray();
+    var drDeform=new Dictionary<string,Matrix4x4>{["j_kosi"]=Matrix4x4.CreateScale(1.1f,1,1.05f),["j_sk_f_a_l"]=Matrix4x4.CreateScale(1.1f,1,1.05f)*Matrix4x4.CreateTranslation(0,.01f,0)};
+    Vector3[] drPoints=[new(.1f,.8f,.12f),new(-.05f,.7f,.15f)];
+    GarmentSkinning.Influence[][] drW=[[new(0,.6f),new(1,.4f)],[new(1,1f)]];
+    var drRest=GarmentSkinning.DeformBind(drPoints,drW,["j_kosi","j_sk_f_a_l"],drDeform);
+    var drSkin=GarmentSkinning.Skin(drPoints,drW,["j_kosi","j_sk_f_a_l"],drRig,drModel,drDeform);
+    for(int i=0;i<2;i++)if(Vector3.Distance(drRest[i],drSkin[i])>1e-4f)throw new Exception($"deformed rest {drRest[i]} vs bind-pose skin {drSkin[i]}");
+    Console.WriteLine("PASS deformed rest matches bind-pose skinning");
+}

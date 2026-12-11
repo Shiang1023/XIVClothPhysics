@@ -11,6 +11,25 @@ namespace XIVClothPhysics;
 public sealed class GarmentLegSides {
     Vector2[] side=[];bool[] known=[];int legs;
     public int Corrected {get;private set;}
+    public float RootReach {get;set;}=.3f;
+    // 0.5.59: closest distance between segment p-q and a capsule axis.
+    public static float SegmentDistance(Vector3 p,Vector3 q,BodyCapsule c){
+        var d1=q-p;var d2=c.B-c.A;var r=p-c.A;
+        float a=Vector3.Dot(d1,d1),e=Vector3.Dot(d2,d2),f=Vector3.Dot(d2,r);float s,t;
+        if(a<1e-10f&&e<1e-10f)return r.Length();
+        if(a<1e-10f){s=0;t=Math.Clamp(f/e,0,1);}
+        else{
+            float cc=Vector3.Dot(d1,r);
+            if(e<1e-10f){t=0;s=Math.Clamp(-cc/a,0,1);}
+            else{
+                float b=Vector3.Dot(d1,d2),den=a*e-b*b;
+                s=den>1e-10f?Math.Clamp((b*f-cc*e)/den,0,1):0;
+                t=(b*s+f)/e;
+                if(t<0){t=0;s=Math.Clamp(-cc/a,0,1);}else if(t>1){t=1;s=Math.Clamp((b-cc)/a,0,1);}
+            }
+        }
+        return Vector3.Distance(p+d1*s,c.A+d2*t);
+    }
     public void Clear(){Array.Clear(known);Corrected=0;}
     static (Vector3 U,Vector3 E1,Vector3 E2) Frame(BodyCapsule c,Vector3 forward){
         var u=c.B-c.A;float l=u.Length();u=l>1e-6f?u/l:Vector3.UnitY;
@@ -32,8 +51,10 @@ public sealed class GarmentLegSides {
             for(int i=0;i<p.Length;i++){
                 if(w[i]<=0)continue;
                 float t=Vector3.Dot(p[i]-c.A,axis)/len2;
-                if(t<0||t>1)continue;   // beyond the segment: no side to keep
-                var centre=c.A+axis*t;var r=p[i]-centre;
+                // 0.5.59: include the thigh root (just above the hip joint),
+                // where a front panel crossed to behind the thigh.
+                if(t<-RootReach||t>1)continue;
+                var centre=c.A+axis*Math.Max(t,0);var r=p[i]-centre;
                 var planar=new Vector2(Vector3.Dot(r,e1),Vector3.Dot(r,e2));float dist=planar.Length();
                 int k=i*legs+j;
                 if(dist>=c.Radius*deep){if(dist>1e-5f){side[k]=planar/dist;known[k]=true;}continue;}

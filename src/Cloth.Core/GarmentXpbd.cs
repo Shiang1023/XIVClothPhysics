@@ -118,9 +118,11 @@ public sealed class GarmentXpbd {
         if(guide==null||!guide.ContactAware||targets==null||!settings.Body||(capsules==null||capsules.Count==0)&&body==null){
             Array.Fill(contactWeight,1f);return;
         }
-        Array.Fill(requestedWeight,1f);
+        Array.Fill(requestedWeight,1f);ThroughLegTargets=0;
         for(int i=0;i<P.Length;i++)if(W[i]>0){
             float depth=0;var target=Cloth.World(targets[i],o,q);
+            if(ThroughLegCapsules!=null)foreach(var leg in ThroughLegCapsules)
+                if(GarmentLegSides.SegmentDistance(P[i],target,leg)<leg.Radius*.6f&&Vector3.DistanceSquared(P[i],target)>leg.Radius*leg.Radius*.25f){depth=Math.Max(depth,.05f);ThroughLegTargets++;break;}
             if(capsules!=null)foreach(var c in capsules)depth=Math.Max(depth,GarmentContacts.Penetration(target,c,settings.Gap));
             // 0.5.32: also stop pulling toward targets that sink into the actual
             // skin (beyond the bind-pose overlap), so guide and skin do not fight.
@@ -169,6 +171,11 @@ public sealed class GarmentXpbd {
     // fixed 4.5 cm; thick Bibo+ thighs hide targets deeper than that, and the
     // guide then pulled the hem straight into the leg).
     public float DeepTargetRadius {get;set;}=.045f;
+    // 0.5.59: skin-sized leg segments (solver space). A guide target that lies
+    // beyond a leg (the straight path to it runs through the leg's core) is
+    // treated like a sunk target: the guide stops pulling the cloth through.
+    public IReadOnlyList<BodyCapsule>? ThroughLegCapsules {get;set;}
+    public int ThroughLegTargets {get;private set;}
     public int SelfPairs=>contacts.SelfPairs;
     public float Inverted {get;private set;}
     public int TetherClamps {get;private set;}

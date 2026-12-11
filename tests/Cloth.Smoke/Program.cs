@@ -1381,3 +1381,13 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(BodySurfaceSource.Merge([(auxSkin.Item1,auxSkin.Item2,auxSkin.Item3,auxSkin.Item4)],"u").AuxiliaryFaces.Length!=0)throw new Exception("untagged merge");
     Console.WriteLine("PASS auxiliary body faces tagged through merge and lower-body filter");
 }
+{
+    // 0.5.55: seam duplicates stay welded after a per-bone deformation.
+    var seamOriginal=new[]{new Vector3(1,0,0),new Vector3(1,0,0),new Vector3(0,1,0)};
+    var seamDeformed=new[]{new Vector3(1.10f,0,0),new Vector3(1.12f,0,0),new Vector3(0,1.2f,0)};
+    var seamKept=RacialDeformer.KeepCoincident(seamOriginal,seamDeformed);
+    if(seamKept[0]!=seamKept[1]||MathF.Abs(seamKept[0].X-1.11f)>1e-5f||seamKept[2]!=seamDeformed[2])throw new Exception("seam weld after deformation");
+    var seamSolver=new GarmentXpbd(seamKept,[0,1,2],[true,true,true],0,true);
+    if(seamSolver.VertexToNode[0]!=seamSolver.VertexToNode[1])throw new Exception("solver must still weld the seam");
+    Console.WriteLine("PASS seam duplicates stay welded after racial deformation");
+}

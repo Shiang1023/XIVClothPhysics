@@ -32,7 +32,7 @@ public sealed partial class Plugin {
     Vector3[] DeformedBind(Vector3[] points,GarmentSkinning.Influence[][] weights,string[] palette,Dictionary<string,Matrix4x4>? deform){
         var reference=garmentBoneProbe.SkinReference;
         if(!racialRest||deform==null||reference.Length==0||weights.Length!=points.Length)return points;
-        try{return GarmentSkinning.Skin(points,weights,palette,reference,reference,deform);}catch(ArgumentException){return points;}
+        try{return RacialDeformer.KeepCoincident(points,GarmentSkinning.Skin(points,weights,palette,reference,reference,deform));}catch(ArgumentException){return points;}
     }
     Vector3[] GarmentRestPoints(LiftMesh mesh)=>DeformedBind(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,garmentDeform);
     void RebuildGarmentRest(LiftMesh mesh){
@@ -83,7 +83,7 @@ public sealed partial class Plugin {
         if(racialStatus.Length>0)ImGui.TextWrapped(racialStatus);
         if(racialDeform&&ImGui.Checkbox(T("修正表沒列出的骨骼（例如裙骨）沿用父骨骼的修正（0.5.54 起預設開啟）","Bones the deformer does not list (e.g. skirt bones) use their parent's matrix (0.5.49, toggle to compare)"),ref racialInheritParent))
             {ResetRacialDeform();RestartGarment(true);garmentPoseInterrupted=true;}
-        if(racialDeform&&ImGui.Checkbox(T("物理的原始形狀也套用修正（0.5.53，避免布料太小把裙子往內拉）","Apply it to the solver's rest shape too (0.5.53, stops a too-small cloth pulling the skirt in)"),ref racialRest))garmentRestDeform=new();
+        if(racialDeform&&ImGui.Checkbox(T("物理的原始形狀也套用修正（0.5.55 修正接縫裂開）","Apply it to the solver's rest shape too (0.5.53, stops a too-small cloth pulling the skirt in)"),ref racialRest))garmentRestDeform=new();
         if(racialDeform&&ImGui.InputInt(T("模型種族代碼（0＝依路徑自動，例如 201）","Model race code (0 = from path, e.g. 201)"),ref racialModelOverride))
             {racialModelOverride=Math.Clamp(racialModelOverride,0,9999);ResetRacialDeform();RestartGarment(true);garmentPoseInterrupted=true;}
     }

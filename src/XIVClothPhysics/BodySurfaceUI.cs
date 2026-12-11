@@ -8,7 +8,10 @@ public sealed partial class Plugin {
     BodySurfaceSource? bodyCaptured,bodyActiveSource;
     BodySurface? bodySurface;
     bool bodyMeshCollision=true,bodyShowSurface=true,bodyInvertNormals;
-    float bodyBand=.03f,bodyLimit=.02f,bodyCoreScale=.8f;
+    // 0.5.61: band .03 -> .05. Between the skin band and the capsule core
+    // (0.8 of the fitted thigh radius) lay a dead zone where buried cloth was
+    // pushed by nothing; at the thick thigh root it was ~4 cm deep.
+    float bodyBand=.05f,bodyLimit=.02f,bodyCoreScale=.8f;
     Vector3[] bodyLocal=[],bodyWorld=[];
     bool[] bodyValid=[];
     int bodyMissingBones,bodySkinFailures,bodyHipVertices,bodyRestOverlap;
@@ -139,10 +142,10 @@ public sealed partial class Plugin {
         if(ImGui.Checkbox(T("使用實際體表碰撞","Collide with actual body skin"),ref bodyMeshCollision))ResetPoseSync();
         ImGui.TextWrapped(T("需要：動作來源＝角色根節點、開啟身體碰撞與實際腿部骨骼。膠囊縮小為內核，只接住穿得太深的粒子；可見表面由實際皮膚決定。",
             "Requires live root motion, body collision and live leg bones. Capsules shrink to an inner core that only catches deep penetrations; the visible contact surface is the actual skin."));
-        ImGui.SliderFloat(T("表面接觸厚度帶 (m)","Skin contact band (m)"),ref bodyBand,.01f,.06f,"%.3f");
+        ImGui.SliderFloat(T("表面接觸厚度帶 (m)（0.5.61 預設 0.05）","Skin contact band (m) (0.5.61 default 0.05)"),ref bodyBand,.01f,.08f,"%.3f");
         ImGui.SliderFloat(T("單次表面修正上限 (m)","Skin correction per iteration (m)"),ref bodyLimit,.005f,.04f,"%.3f");
         ImGui.SliderFloat(T("膠囊內核比例","Capsule core scale"),ref bodyCoreScale,.5f,1f,"%.2f");
-        bodyBand=Math.Clamp(bodyBand,.01f,.06f);bodyLimit=Math.Clamp(bodyLimit,.005f,.04f);bodyCoreScale=Math.Clamp(bodyCoreScale,.5f,1f);
+        bodyBand=Math.Clamp(bodyBand,.01f,.08f);bodyLimit=Math.Clamp(bodyLimit,.005f,.04f);bodyCoreScale=Math.Clamp(bodyCoreScale,.5f,1f);
         ImGui.Checkbox(T("反轉皮膚法線（裙子被吸進腿裡時試試）","Invert skin normals (try if cloth is pulled into the leg)"),ref bodyInvertNormals);
         if(ImGui.Button(T("依實際體表擬合膠囊半徑","Fit capsule radii to actual skin")))FitCapsulesToBody();
         if(bodyFitStatus.Length>0)ImGui.TextWrapped(bodyFitStatus);

@@ -45,7 +45,7 @@ public sealed partial class Plugin {
     // waist, so the waist pins sit inside it and the skirt is inflated. Cap it
     // to the pinned (skinned) waist; shrink at once, grow back slowly.
     // 0.5.58: keep each particle on its own side of the legs.
-    readonly GarmentLegSides garmentLegSides=new();bool garmentKeepSides=true;int garmentSideFlips;
+    readonly GarmentLegSides garmentLegSides=new();bool garmentKeepSides=true,garmentThroughLeg=true;int garmentSideFlips;float garmentThroughLegCount;
     bool garmentPelvisFit=true,garmentDeepTargets=true,bodyAutoFit=true;object? bodyAutoFitFor;float garmentPelvisCap=float.NaN;string garmentPelvisFitStatus="";
     void CapPelvisToGarment(BodyCapsule[] capsules,Vector3[] local,GarmentXpbd solver){
         if(!garmentPelvisFit||capsules.Length==0){garmentPelvisFitStatus="";return;}
@@ -317,15 +317,15 @@ public sealed partial class Plugin {
                 var stepBody=StepBodySurface();
                 g.Feel=garmentFeel;bool skinFirst=garmentSkinFirst&&stepBody!=null;
                 g.CachedSelfContacts=garmentFastSelf;g.SkinAwareGuide=skinFirst;g.DeepTargetRadius=garmentDeepTargets?.09f:.045f;
+                float legCore=Math.Max(BodyCoreScale,.01f);
+                var skinLegs=worldCapsules.Length==5?worldCapsules.Skip(1).Select(c=>c with{Radius=c.Radius/legCore}).ToArray():Array.Empty<BodyCapsule>();
+                g.ThroughLegCapsules=garmentThroughLeg&&skinLegs.Length>0?skinLegs:null;
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd&&!skinFirst,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
-                if(garmentKeepSides&&stepSettings.Body&&worldCapsules.Length==5){
-                    // Leg segments at skin size (the solver gets the shrunken core).
-                    float core=Math.Max(BodyCoreScale,.01f);
-                    var legs=worldCapsules.Skip(1).Select(c=>c with{Radius=c.Radius/core}).ToArray();
-                    garmentSideFlips+=garmentLegSides.Apply(g.P,g.Prev,g.V,g.W,legs,Vector3.Transform(Vector3.UnitZ,garmentRotation),garmentSettings.Gap);
-                }
+                garmentThroughLegCount=Math.Max(garmentThroughLegCount*.98f,g.ThroughLegTargets);
+                if(garmentKeepSides&&stepSettings.Body&&skinLegs.Length>0)
+                    garmentSideFlips+=garmentLegSides.Apply(g.P,g.Prev,g.V,g.W,skinLegs,Vector3.Transform(Vector3.UnitZ,garmentRotation),garmentSettings.Gap);
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -579,6 +579,8 @@ public sealed partial class Plugin {
                 ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | solver {garmentMs:F2} ms | max offset {g.MaxDisplacement*1000:F1} mm");
                 ImGui.Checkbox(T("記住布料在腿的哪一側（0.5.58：穿進腿裡越過中線時，放回原本那一側，不再從另一側掉出去）","Remember which side of each leg the cloth is on (0.5.58: cloth that crosses a leg's centre is put back on its own side instead of falling out the far side)"),ref garmentKeepSides);
                 if(garmentKeepSides)ImGui.TextWrapped(T($"已放回原側：{garmentSideFlips} 次",$"Put back on its side: {garmentSideFlips} times"));
+                ImGui.Checkbox(T("骨骼目標在腿的另一側時不再拉布料穿過腿（0.5.59：張得更開時，骨骼帶出的裙子在大腿後面，會把布料直接拉穿過去）","Do not pull cloth through a leg toward a target on its far side (0.5.59: with legs wider, the bone-driven skirt sits behind the thigh and pulled the cloth straight through)"),ref garmentThroughLeg);
+                if(garmentThroughLeg)ImGui.TextWrapped(T($"目前被擋下的目標：約 {garmentThroughLegCount:F0} 個",$"Targets held back now: about {garmentThroughLegCount:F0}"));
                 ImGui.Checkbox(T("偵測更深的下沉目標（0.5.57：大腿較粗時，骨骼帶動的裙擺目標深陷大腿內也能察覺，不再把布料拉進腿裡）","Notice deeper sunk targets (0.5.57: with thick thighs, hem targets deep inside the leg are noticed and no longer pull the cloth in)"),ref garmentDeepTargets);
                 if(ImGui.Checkbox(T("自動依實際體表擬合膠囊半徑（0.5.57，大腿較粗的 Bibo+ 需要）","Fit capsule radii to the actual skin automatically (0.5.57, needed for thicker Bibo+ thighs)"),ref bodyAutoFit))bodyAutoFitFor=null;
                 if(bodyAutoFit&&bodyFitStatus.Length>0)ImGui.TextWrapped(bodyFitStatus);

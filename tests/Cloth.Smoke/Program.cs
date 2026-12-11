@@ -1435,3 +1435,16 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(sideP[0].X>.07f&&MathF.Abs(sideP[0].Y+.2f)<1e-5f&&sideP[1].X<-.06f&&sideFix==0))throw new Exception($"leg sides: {sideP[0]} {sideP[1]} fix {sideFix}");
     Console.WriteLine("PASS leg side memory: crossing corrected, sliding around kept");
 }
+{
+    // 0.5.59: segment-to-axis distance and thigh-root side memory.
+    var tlLeg=new BodyCapsule(new(0,0,0),new(0,-.4f,0),.07f);
+    if(MathF.Abs(GarmentLegSides.SegmentDistance(new(-.2f,-.2f,0),new(.2f,-.2f,0),tlLeg))>1e-5f||
+       MathF.Abs(GarmentLegSides.SegmentDistance(new(.1f,-.2f,0),new(.2f,-.2f,0),tlLeg)-.1f)>1e-5f||
+       MathF.Abs(GarmentLegSides.SegmentDistance(new(.1f,.1f,0),new(.1f,.2f,0),tlLeg)-MathF.Sqrt(.02f))>1e-5f)throw new Exception("segment distance");
+    var tlSides=new GarmentLegSides();
+    Vector3[] tlP=[new(0,.03f,.08f)],tlPrev=(Vector3[])tlP.Clone(),tlV=new Vector3[1];
+    tlSides.Apply(tlP,tlPrev,tlV,[1f],[tlLeg],Vector3.UnitZ,.003f);
+    tlP[0]=new(0,.03f,-.02f);   // crossed front-to-back at the thigh root, above the joint
+    if(tlSides.Apply(tlP,tlPrev,tlV,[1f],[tlLeg],Vector3.UnitZ,.003f)!=1||!(tlP[0].Z>.07f))throw new Exception("thigh root side: "+tlP[0]);
+    Console.WriteLine("PASS through-leg targets and thigh-root side memory");
+}

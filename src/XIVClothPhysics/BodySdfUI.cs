@@ -5,7 +5,7 @@ public sealed partial class Plugin {
     // 0.5.62: solid skin (signed distance grids per bone segment), built in
     // the background from the same (racially deformed) bind pose as the skin.
     BodySdf? bodySdf;Task<BodySdf>? bodySdfTask;object? bodySdfKey,bodySdfTaskKey;GarmentXpbd? bodySdfToleranceFor;
-    float[]? bodySdfTolerance;bool bodySdfEnabled=true,bodySdfLive;string bodySdfStatus="";double bodySdfStarted;
+    float[]? bodySdfTolerance;bool bodySdfEnabled=true,bodySdfLive,bodySdfFrictionOn=true;float bodySdfFriction=.6f;string bodySdfStatus="";double bodySdfStarted;
     void EnsureBodySdf(){
         if(!bodySdfEnabled||bodyActiveSource is not {} source||bodySurface==null){bodySdf=null;bodySdfKey=null;bodySdfLive=false;return;}
         var key=(source,bodyDeform,bodyInvertNormals);
@@ -44,6 +44,6 @@ public sealed partial class Plugin {
     string BodySdfLiveStatus(){
         if(bodySdf==null)return bodySdfStatus;
         float worst=bodySdf.Segments.Where(s=>s.Valid).Select(s=>s.FitError).DefaultIfEmpty(0).Max();
-        return bodySdfStatus+T($"｜跟隨誤差最大 {worst*1000:F0} mm｜接觸 {garment?.SdfContacts}{(bodySdfLive?"":"｜未更新")}",$" | fit error max {worst*1000:F0} mm | contacts {garment?.SdfContacts}{(bodySdfLive?"":" | not updated")}");
+        return bodySdfStatus+T($"｜跟隨誤差最大 {worst*1000:F0} mm｜接觸 {garment?.SdfContacts}｜摩擦 {(bodySdfFrictionOn?bodySdfFriction:0):F2}（{bodySdf.Stuck}）{(bodySdfLive?"":"｜未更新")}",$" | fit error max {worst*1000:F0} mm | contacts {garment?.SdfContacts} | friction {(bodySdfFrictionOn?bodySdfFriction:0):F2} ({bodySdf.Stuck}){(bodySdfLive?"":" | not updated")}");
     }
 }

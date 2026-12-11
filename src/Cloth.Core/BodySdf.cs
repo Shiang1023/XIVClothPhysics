@@ -15,6 +15,7 @@ public sealed class BodySdf {
         public float[] Dist=[];public int[] Vertices=[];
         public Vector3 RestCentroid;public float RestSpread;
         public Quaternion R=Quaternion.Identity;public float S=1;public Vector3 T;public bool Valid,Fitted;public float FitError;
+        public Quaternion Rp=Quaternion.Identity;public float Sp=1;public Vector3 Tp;public bool HasPrevious;
     }
     public readonly Segment[] Segments;
     readonly Vector3[] rest;
@@ -236,6 +237,7 @@ public sealed class BodySdf {
             float dot=0;
             foreach(int v in s.Vertices){if(valid!=null&&!valid[v])continue;dot+=Vector3.Dot(current[v]-cy,Vector3.Transform(rest[v]-cx,R));}
             float S=spread>1e-12f?Math.Clamp(dot/spread,.7f,1.4f):1;
+            s.HasPrevious=s.Fitted;s.Rp=s.R;s.Sp=s.S;s.Tp=s.T;
             s.R=R;s.S=S;s.T=cy-S*Vector3.Transform(cx,R);s.Valid=float.IsFinite(s.T.LengthSquared());s.Fitted=s.Valid;
             float err=0;
             foreach(int v in s.Vertices){if(valid!=null&&!valid[v])continue;err+=Vector3.DistanceSquared(current[v],S*Vector3.Transform(rest[v],R)+s.T);}
@@ -243,14 +245,15 @@ public sealed class BodySdf {
         }
     }
     // Union of all segments: the smallest signed distance wins.
-    public bool Query(Vector3 p,out float signed,out Vector3 normal){
-        signed=float.PositiveInfinity;normal=Vector3.Zero;Segment? best=null;Vector3 bestX=default;
-        foreach(var s in Segments){
+    public bool Query(Vector3 p,out float signed,out Vector3 normal)=>Query(p,out signed,out normal,out _);
+    bool Query(Vector3 p,out float signed,out Vector3 normal,out int segment){
+        signed=float.PositiveInfinity;normal=Vector3.Zero;Segment? best=null;Vector3 bestX=default;segment=-1;
+        for(int si=0;si<Segments.Length;si++){var s=Segments[si];
             if(!s.Valid)continue;
             var x=Vector3.Transform(p-s.T,Quaternion.Conjugate(s.R))/s.S;
             float d=Sample(s,x,out bool inside);
             if(!inside)continue;d*=s.S;
-            if(d<signed){signed=d;best=s;bestX=x;}
+            if(d<signed){signed=d;best=s;bestX=x;segment=si;}
         }
         if(best==null)return false;
         var g=Gradient(best,bestX);
@@ -259,16 +262,44 @@ public sealed class BodySdf {
         if(g==Vector3.Zero)g=Vector3.UnitX;
         normal=Vector3.Transform(g,best.R);return true;
     }
+    // 0.5.63: which segment each particle touched this step (for friction).
+    int[] touch=[];Vector3[] touchNormal=[];
+    public int Stuck {get;private set;}
+    public void BeginStep(int count){
+        if(touch.Length!=count){touch=new int[count];touchNormal=new Vector3[count];}
+        Array.Fill(touch,-1);
+    }
     public int Project(Vector3[] p,float[] w,Vector3[]? contactNormals,float gap,float limit,float[]? tolerance){
         Contacts=0;MaxCorrection=0;
         for(int i=0;i<p.Length;i++){
-            if(w[i]==0||!Query(p[i],out float d,out var n))continue;
+            if(w[i]==0||!Query(p[i],out float d,out var n,out int seg))continue;
             float need=Math.Min(gap,tolerance!=null&&i<tolerance.Length?tolerance[i]:gap);
+            if(touch.Length==p.Length&&d<need+.004f){touch[i]=seg;touchNormal[i]=n;}
             if(d>=need)continue;
             float move=Math.Min(need-d,limit);var correction=n*move;
             p[i]+=correction;if(contactNormals!=null)contactNormals[i]+=correction;
             Contacts++;MaxCorrection=Math.Max(MaxCorrection,move);
         }
         return Contacts;
+    }
+    // Cloth touching the skin moves with the skin under it instead of sliding
+    // off: the tangential part of its motion relative to that skin is reduced
+    // by mu (1 = sticks). Relative to the skin segment, not the character root,
+    // so a rising thigh carries the hem on top of it.
+    public int Friction(Vector3[] p,Vector3[] prev,float[] w,float mu){
+        Stuck=0;
+        if(mu<=0||touch.Length!=p.Length)return 0;
+        mu=Math.Min(mu,1);
+        for(int i=0;i<p.Length;i++){
+            int si=touch[i];if(si<0||w[i]==0)continue;
+            var s=Segments[si];if(!s.Valid||!s.HasPrevious)continue;
+            var x=Vector3.Transform(p[i]-s.T,Quaternion.Conjugate(s.R))/s.S;
+            var was=s.Sp*Vector3.Transform(x,s.Rp)+s.Tp;
+            var skin=p[i]-was;if(skin.LengthSquared()>.0025f)skin=Vector3.Normalize(skin)*.05f;
+            var rel=(p[i]-prev[i])-skin;var n=touchNormal[i];
+            var tangent=rel-n*Vector3.Dot(rel,n);
+            p[i]-=tangent*mu;Stuck++;
+        }
+        return Stuck;
     }
 }

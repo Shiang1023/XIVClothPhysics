@@ -229,13 +229,13 @@ public sealed partial class Plugin {
         }
     }
     string GpuDiagnostics()=>string.Join("\n",new[]{
-        "XIV Cloth Physics 0.5.62",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
+        "XIV Cloth Physics 0.5.63",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
         "racial: "+racialStatus+$" | inherit parent {racialInheritParent}",
         $"swap: {(gpuSwap is {} s?$"LOD{s.Lod} {s.ByteWidth} bytes, {s.Slots.Length} slots, {s.Uploads} uploads":"none")}",
         $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} skin-only {gpuPushSkinOnly} bind-tol {gpuPushBindTolerance} maxlift {gpuPushMaxLift*100:F1}cm hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} spread {gpuPushSpread} gap {gpuFaceGap*1000:F0}mm",
         garmentPelvisFitStatus,bodyFitStatus,BodySdfLiveStatus(),$"deep targets {garmentDeepTargets} autofit {bodyAutoFit} keep sides {garmentKeepSides} flips {garmentSideFlips} through-leg {garmentThroughLeg} held {garmentThroughLegCount:F0} untrap-held {garment?.UntrapHeldBack} guide-aware {garmentGuide.ContactAware} untrap {bodyUntrap} body-surface {bodySurface?.ActiveFaces} band {bodyBand*1000:F0}mm core x{bodyCoreScale:F2} residual {garment?.BodySurfaceResidual} ({garment?.BodySurfaceDepth*1000:F1}mm)",gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
     void DrawGpuVertexControls(LiftMesh mesh){
-        if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.62）","P3: rewrite the real skirt's vertices (experimental, 0.5.62)")))return;
+        if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.63）","P3: rewrite the real skirt's vertices (experimental, 0.5.63)")))return;
         EnsureGpuDraw();
         ImGui.TextWrapped(T("不再透過 12 根裙骨，而是把物理結果直接寫進遊戲的頂點緩衝，讓實際裙子照綠線變形。遊戲原本的緩衝不能改，所以先換成一份可寫的複本；隨時可以還原。",
             "Instead of the 12 skirt bones, the physics result is written straight into the game's vertex buffer so the real skirt follows the green wireframe. The game's buffer is read-only, so it is swapped for a writable copy; restore at any time."));

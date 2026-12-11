@@ -304,6 +304,51 @@ public sealed class BodySdf {
         }
         return Contacts;
     }
+    // 0.5.65: faces, not only vertices. A coarse skirt (300 vertices) can have
+    // every vertex outside a thigh while the thigh pokes through the middle of a
+    // big triangle. Face centres and edge midpoints near the skin are pushed out
+    // too, moving the face's vertices, with the same per-face side memory.
+    int[] faceCandidates=[];int faceCandidateCount;int[] faceMemorySegment=[];Vector3[] faceMemoryNormal=[];
+    public int FaceContacts {get;private set;}
+    public int FaceRescues {get;private set;}
+    public void BeginFaces(Vector3[] p,float[] w,(int A,int B,int C)[] faces,float reach=.08f){
+        if(faceMemorySegment.Length!=faces.Length){faceMemorySegment=new int[faces.Length];faceMemoryNormal=new Vector3[faces.Length];faceCandidates=new int[faces.Length];Array.Fill(faceMemorySegment,-1);}
+        faceCandidateCount=0;FaceContacts=0;FaceRescues=0;
+        for(int f=0;f<faces.Length;f++){
+            var (a,b,c)=faces[f];
+            if(w[a]==0&&w[b]==0&&w[c]==0)continue;
+            if(!Query((p[a]+p[b]+p[c])/3,out float d,out var n,out int seg)||d>reach)continue;
+            faceCandidates[faceCandidateCount++]=f;
+            if(KeepSides&&d>=-.005f){faceMemorySegment[f]=seg;faceMemoryNormal[f]=Vector3.Transform(n,Quaternion.Conjugate(Segments[seg].R));}
+        }
+    }
+    public int ProjectFaces(Vector3[] p,float[] w,(int A,int B,int C)[] faces,Vector3[]? contactNormals,float gap,float limit,float[]? tolerance){
+        int hits=0;Span<int> verts=stackalloc int[3];
+        for(int k=0;k<faceCandidateCount;k++){
+            int f=faceCandidates[k];var (a,b,c)=faces[f];
+            for(int sample=0;sample<4;sample++){
+                int count;Vector3 at;
+                switch(sample){
+                    case 0:at=(p[a]+p[b]+p[c])/3;verts[0]=a;verts[1]=b;verts[2]=c;count=3;break;
+                    case 1:at=(p[a]+p[b])*.5f;verts[0]=a;verts[1]=b;count=2;break;
+                    case 2:at=(p[b]+p[c])*.5f;verts[0]=b;verts[1]=c;count=2;break;
+                    default:at=(p[c]+p[a])*.5f;verts[0]=c;verts[1]=a;count=2;break;
+                }
+                if(!Query(at,out float d,out var n,out int seg))continue;
+                float need=gap;
+                if(tolerance!=null)for(int i=0;i<count;i++)if(verts[i]<tolerance.Length)need=Math.Min(need,tolerance[verts[i]]);
+                if(d>=need)continue;
+                if(KeepSides&&faceMemorySegment[f]==seg){
+                    var remembered=Vector3.Transform(faceMemoryNormal[f],Segments[seg].R);
+                    if(Vector3.Dot(n,remembered)<0){n=remembered;d=-Math.Abs(d);FaceRescues++;}
+                }
+                float move=Math.Min(need-d,limit);var correction=n*move;bool any=false;
+                for(int i=0;i<count;i++){int v=verts[i];if(w[v]==0)continue;p[v]+=correction;if(contactNormals!=null)contactNormals[v]+=correction;any=true;}
+                if(any)hits++;
+            }
+        }
+        FaceContacts+=hits;return hits;
+    }
     // Cloth touching the skin moves with the skin under it instead of sliding
     // off: the tangential part of its motion relative to that skin is reduced
     // by mu (1 = sticks). Relative to the skin segment, not the character root,

@@ -210,6 +210,7 @@ public sealed class GarmentXpbd {
     public int SdfContacts {get;private set;}
     public float SdfFriction {get;set;}
     public bool SdfKeepSides {get;set;}=true;
+    public bool SdfFaces {get;set;}=true;
     public int BodySurfaceResidual {get;private set;}
     public float BodySurfaceDepth {get;private set;}
     Vector3[] bodyTargets=[];
@@ -507,7 +508,7 @@ public sealed class GarmentXpbd {
             if(areaActive&&adaptive!=null&&adaptive.CoordinateMetrics)metricCoordinator.Apply(stretchLengths,shape!.MinAreaRatio,shape.MaxAreaRatio,adaptive.MetricStrength);
             if(!useHinges)bendLengths=bend.Select(c=>Metric(c,true)).ToArray();
         }
-        if(Sdf!=null){Sdf.KeepSides=SdfKeepSides;Sdf.BeginStep(Prev,W);}
+        if(Sdf!=null){Sdf.KeepSides=SdfKeepSides;Sdf.BeginStep(Prev,W);if(SdfFaces)Sdf.BeginFaces(Prev,W,surfaceFaces);}
         foreach(var c in stretch)c.Lambda=0;foreach(var c in bend)c.Lambda=0;
         for(int it=0;it<s.Iterations;it++){
             if(guided)for(int i=0;i<P.Length;i++)if(W[i]>0)
@@ -537,7 +538,11 @@ public sealed class GarmentXpbd {
             }
             // Actual skin last, so the visible surface wins over the capsule core.
             if(meshActive)BodySurfaceContacts+=bodySurface!.Project(P,W,contactNormals,s.Gap,bodyBand,bodyLimit);
-            if(Sdf!=null&&s.Body)SdfContacts+=Sdf.Project(P,W,contactNormals,s.Gap,SdfLimit,SdfTolerance!=null&&SdfTolerance.Length==P.Length?SdfTolerance:null);
+            if(Sdf!=null&&s.Body){
+                var tolerance=SdfTolerance!=null&&SdfTolerance.Length==P.Length?SdfTolerance:null;
+                if(SdfFaces)Sdf.ProjectFaces(P,W,surfaceFaces,contactNormals,s.Gap,SdfLimit,tolerance);
+                SdfContacts+=Sdf.Project(P,W,contactNormals,s.Gap,SdfLimit,tolerance);
+            }
         }
         if(Sdf!=null&&s.Body&&SdfFriction>0)Sdf.Friction(P,Prev,W,SdfFriction);
         if(ccdActive)ccd.Inspect(P);

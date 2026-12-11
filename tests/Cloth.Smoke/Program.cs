@@ -1387,7 +1387,10 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     var seamDeformed=new[]{new Vector3(1.10f,0,0),new Vector3(1.12f,0,0),new Vector3(0,1.2f,0)};
     var seamKept=RacialDeformer.KeepCoincident(seamOriginal,seamDeformed);
     if(seamKept[0]!=seamKept[1]||MathF.Abs(seamKept[0].X-1.11f)>1e-5f||seamKept[2]!=seamDeformed[2])throw new Exception("seam weld after deformation");
-    var seamSolver=new GarmentXpbd(seamKept,[0,1,2],[true,true,true],0,true);
-    if(seamSolver.VertexToNode[0]!=seamSolver.VertexToNode[1])throw new Exception("solver must still weld the seam");
+    // Two triangles sharing an edge through seam duplicates (1/3 and 2/4).
+    var quadOriginal=new[]{Vector3.Zero,Vector3.UnitX,Vector3.UnitY,Vector3.UnitX,Vector3.UnitY,new Vector3(1,1,0)};
+    var quadDeformed=new[]{Vector3.Zero,new Vector3(1.01f,0,0),new Vector3(0,1.01f,0),new Vector3(.99f,0,0),new Vector3(0,.99f,0),new Vector3(1,1,0)};
+    var seamSolver=new GarmentXpbd(RacialDeformer.KeepCoincident(quadOriginal,quadDeformed),[0,1,2,3,5,4],[true,true,true,true,true,true],0,true);
+    if(seamSolver.VertexToNode[1]!=seamSolver.VertexToNode[3]||seamSolver.VertexToNode[2]!=seamSolver.VertexToNode[4])throw new Exception("solver must still weld the seam");
     Console.WriteLine("PASS seam duplicates stay welded after racial deformation");
 }

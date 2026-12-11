@@ -347,7 +347,7 @@ public sealed class BodySdf {
                 // Only while the face's corners rest on the skin; corners well
                 // outside with the middle inside is a real pierce.
                 if(sag>1e-5f&&startDepth.Length==p.Length){
-                    float rest=0;for(int i=0;i<count;i++){float v=startDepth[verts[i]];rest+=float.IsFinite(v)?Math.Max(v,0):sag;}
+                    float rest=0;for(int i=0;i<count;i++){float v=startDepth[verts[i]];rest+=float.IsFinite(v)?Math.Max(v,0):2*sag;}   // off the grid = far outside
                     rest/=count;sag*=Math.Clamp(2-rest/sag,0,1);   // full while resting, none once a sag's depth clear
                 }
                 float need=gap;

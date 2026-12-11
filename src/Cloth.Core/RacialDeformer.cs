@@ -68,6 +68,20 @@ public sealed class RacialDeformer {
         }
         return null;
     }
+    // 0.5.55: UV-seam duplicates share a position but not always identical
+    // weights, so deforming them separately splits the seam and the solver
+    // (which welds exact positions) gets a torn, crumpling mesh. Vertices that
+    // coincide before deformation are given their common average after it.
+    public static Vector3[] KeepCoincident(Vector3[] original,Vector3[] deformed){
+        if(original.Length!=deformed.Length)throw new ArgumentException("Point count mismatch");
+        var result=(Vector3[])deformed.Clone();
+        foreach(var group in Enumerable.Range(0,original.Length).GroupBy(i=>original[i])){
+            if(!group.Skip(1).Any())continue;
+            var sum=Vector3.Zero;int n=0;foreach(int i in group){sum+=deformed[i];n++;}
+            var mean=sum/n;foreach(int i in group)result[i]=mean;
+        }
+        return result;
+    }
     // 12 floats as 3 rows of [linear | translation] (column vectors) -> System.Numerics row-vector matrix.
     public static Matrix4x4 ToMatrix(float[] d,bool rowsWithTranslation)=>rowsWithTranslation
         ?new(d[0],d[4],d[8],0,d[1],d[5],d[9],0,d[2],d[6],d[10],0,d[3],d[7],d[11],1)

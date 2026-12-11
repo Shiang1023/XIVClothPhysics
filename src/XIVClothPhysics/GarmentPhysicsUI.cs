@@ -44,6 +44,8 @@ public sealed partial class Plugin {
     // the pelvis capsule stays full size and can be fatter than the skirt's own
     // waist, so the waist pins sit inside it and the skirt is inflated. Cap it
     // to the pinned (skinned) waist; shrink at once, grow back slowly.
+    // 0.5.58: keep each particle on its own side of the legs.
+    readonly GarmentLegSides garmentLegSides=new();bool garmentKeepSides=true;int garmentSideFlips;
     bool garmentPelvisFit=true,garmentDeepTargets=true,bodyAutoFit=true;object? bodyAutoFitFor;float garmentPelvisCap=float.NaN;string garmentPelvisFitStatus="";
     void CapPelvisToGarment(BodyCapsule[] capsules,Vector3[] local,GarmentXpbd solver){
         if(!garmentPelvisFit||capsules.Length==0){garmentPelvisFitStatus="";return;}
@@ -197,7 +199,7 @@ public sealed partial class Plugin {
         else if(c1Clip!=null)c1Rebases++;
         c1FreshStep=false;
         ClearGarmentPose(preserveCalibration);
-        garmentOrigin=Vector3.Zero;garmentRotation=Quaternion.Identity;garment?.Reset(garmentOrigin,garmentRotation);
+        garmentOrigin=Vector3.Zero;garmentRotation=Quaternion.Identity;garment?.Reset(garmentOrigin,garmentRotation);garmentLegSides.Clear();garmentSideFlips=0;
         garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentTime=0;garmentHaveRoot=false;garmentMs=0;
     }
     void InitGarment(LiftMesh current){
@@ -318,6 +320,12 @@ public sealed partial class Plugin {
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd&&!skinFirst,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
+                if(garmentKeepSides&&stepSettings.Body&&worldCapsules.Length==5){
+                    // Leg segments at skin size (the solver gets the shrunken core).
+                    float core=Math.Max(BodyCoreScale,.01f);
+                    var legs=worldCapsules.Skip(1).Select(c=>c with{Radius=c.Radius/core}).ToArray();
+                    garmentSideFlips+=garmentLegSides.Apply(g.P,g.Prev,g.V,g.W,legs,Vector3.Transform(Vector3.UnitZ,garmentRotation),garmentSettings.Gap);
+                }
                 garmentTiming.RecordStep(g.SideContacts.Detected,g.SideContacts.Corrected,g.SideContacts.HistoryResets);
             }
             garmentAppliedSkin=garmentSkinPins?(Vector3[])(garmentAppliedPose?.Nodes??garmentSkinNodes).Clone():[];
@@ -569,6 +577,8 @@ public sealed partial class Plugin {
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
                 ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | solver {garmentMs:F2} ms | max offset {g.MaxDisplacement*1000:F1} mm");
+                ImGui.Checkbox(T("記住布料在腿的哪一側（0.5.58：穿進腿裡越過中線時，放回原本那一側，不再從另一側掉出去）","Remember which side of each leg the cloth is on (0.5.58: cloth that crosses a leg's centre is put back on its own side instead of falling out the far side)"),ref garmentKeepSides);
+                if(garmentKeepSides)ImGui.TextWrapped(T($"已放回原側：{garmentSideFlips} 次",$"Put back on its side: {garmentSideFlips} times"));
                 ImGui.Checkbox(T("偵測更深的下沉目標（0.5.57：大腿較粗時，骨骼帶動的裙擺目標深陷大腿內也能察覺，不再把布料拉進腿裡）","Notice deeper sunk targets (0.5.57: with thick thighs, hem targets deep inside the leg are noticed and no longer pull the cloth in)"),ref garmentDeepTargets);
                 if(ImGui.Checkbox(T("自動依實際體表擬合膠囊半徑（0.5.57，大腿較粗的 Bibo+ 需要）","Fit capsule radii to the actual skin automatically (0.5.57, needed for thicker Bibo+ thighs)"),ref bodyAutoFit))bodyAutoFitFor=null;
                 if(bodyAutoFit&&bodyFitStatus.Length>0)ImGui.TextWrapped(bodyFitStatus);

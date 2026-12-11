@@ -253,7 +253,10 @@ public sealed class BodySdf {
             if(d<signed){signed=d;best=s;bestX=x;}
         }
         if(best==null)return false;
-        var g=Gradient(best,bestX);if(g==Vector3.Zero)return false;
+        var g=Gradient(best,bestX);
+        // Exactly on a medial point the gradient vanishes; any way out will do.
+        if(g==Vector3.Zero)g=Gradient(best,bestX+new Vector3(best.Cell*.37f,best.Cell*.11f,best.Cell*.23f));
+        if(g==Vector3.Zero)g=Vector3.UnitX;
         normal=Vector3.Transform(g,best.R);return true;
     }
     public int Project(Vector3[] p,float[] w,Vector3[]? contactNormals,float gap,float limit,float[]? tolerance){

@@ -311,7 +311,7 @@ public sealed class BodySdf {
     // too, moving the face's vertices, with the same per-face side memory.
     int[] faceCandidates=[];int faceCandidateCount;int[] faceMemorySegment=[];Vector3[] faceMemoryNormal=[];
     public int FaceContacts {get;private set;}
-    public float CurveRadius {get;set;}=.07f;
+    public float CurveRadius {get;set;}=.06f;
     public float MaxSag {get;set;}=.03f;
     public int FaceRescues {get;private set;}
     public void BeginFaces(Vector3[] p,float[] w,(int A,int B,int C)[] faces,float reach=.08f){
@@ -348,7 +348,7 @@ public sealed class BodySdf {
                 // outside with the middle inside is a real pierce.
                 if(sag>1e-5f&&startDepth.Length==p.Length){
                     float rest=0;for(int i=0;i<count;i++){float v=startDepth[verts[i]];rest+=float.IsFinite(v)?Math.Max(v,0):sag;}
-                    rest/=count;sag*=Math.Clamp(1-rest/sag,0,1);
+                    rest/=count;sag*=Math.Clamp(2-rest/sag,0,1);   // full while resting, none once a sag's depth clear
                 }
                 float need=gap;
                 if(tolerance!=null)for(int i=0;i<count;i++)if(verts[i]<tolerance.Length)need=Math.Min(need,tolerance[verts[i]]);

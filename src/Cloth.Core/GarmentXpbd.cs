@@ -209,6 +209,7 @@ public sealed class GarmentXpbd {
     public float SdfLimit {get;set;}=.02f;
     public int SdfContacts {get;private set;}
     public float SdfFriction {get;set;}
+    public bool SdfKeepSides {get;set;}=true;
     public int BodySurfaceResidual {get;private set;}
     public float BodySurfaceDepth {get;private set;}
     Vector3[] bodyTargets=[];
@@ -388,7 +389,7 @@ public sealed class GarmentXpbd {
         bool meshActive=bodySurface!=null&&s.Body&&bodySurface.ActiveFaces>0;
         if(meshActive&&(!float.IsFinite(bodyBand)||bodyBand<.005f||bodyBand>.08f||!float.IsFinite(bodyLimit)||bodyLimit<.002f||bodyLimit>.05f))throw new ArgumentException("Invalid body surface band or correction limit");
         BodySurfaceContacts=BodySurfaceResidual=0;BodySurfaceDepth=0;SdfContacts=0;
-        if(Sdf!=null)Sdf.BeginStep(P.Length);
+
         bool sideActive=sideRecovery&&s.Body&&capsules!=null&&capsules.Count>0;
         if(sideActive)sideContacts.Begin(P,W,capsules!,dt,s.Gap,sideLimit);else sideContacts.Clear();
         RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
@@ -506,6 +507,7 @@ public sealed class GarmentXpbd {
             if(areaActive&&adaptive!=null&&adaptive.CoordinateMetrics)metricCoordinator.Apply(stretchLengths,shape!.MinAreaRatio,shape.MaxAreaRatio,adaptive.MetricStrength);
             if(!useHinges)bendLengths=bend.Select(c=>Metric(c,true)).ToArray();
         }
+        if(Sdf!=null){Sdf.KeepSides=SdfKeepSides;Sdf.BeginStep(Prev,W);}
         foreach(var c in stretch)c.Lambda=0;foreach(var c in bend)c.Lambda=0;
         for(int it=0;it<s.Iterations;it++){
             if(guided)for(int i=0;i<P.Length;i++)if(W[i]>0)

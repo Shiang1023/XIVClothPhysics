@@ -1496,3 +1496,18 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(MathF.Abs(frP[0].Z-.02f)<.002f))throw new Exception("skin friction must carry the cloth: "+frP[0]);
     Console.WriteLine("PASS skin friction carries cloth with the leg");
 }
+{
+    // 0.5.64: solid skin side memory - a particle swept past the middle exits on its own side.
+    var ksPts=new List<Vector3>();var ksIdx=new List<int>();
+    for(int r=0;r<17;r++)for(int k=0;k<24;k++){float a=k*MathF.Tau/24;ksPts.Add(new(.07f*MathF.Cos(a),-.4f*r/16,.07f*MathF.Sin(a)));}
+    for(int r=0;r<16;r++)for(int k=0;k<24;k++){int a0=r*24+k,a1=r*24+(k+1)%24,b0=a0+24,b1=a1+24;ksIdx.AddRange([a0,b0,a1,a1,b0,b1]);}
+    var ksRest=ksPts.ToArray();var ks=BodySdf.Build(ksRest,ksIdx.ToArray(),new int[ksRest.Length]);ks.Update(ksRest,null);
+    Vector3[] ksPrev=[new(.075f,-.2f,0)];ks.BeginStep(ksPrev,[1f]);
+    Vector3[] ksP=[new(-.02f,-.2f,0)];
+    for(int it=0;it<12;it++)ks.Project(ksP,[1f],null,.003f,.02f,null);
+    if(!(ksP[0].X>.07f))throw new Exception("solid skin side memory: "+ksP[0]);
+    ks.KeepSides=false;ks.BeginStep(ksPrev,[1f]);Vector3[] ksQ=[new(-.02f,-.2f,0)];
+    for(int it=0;it<12;it++)ks.Project(ksQ,[1f],null,.003f,.02f,null);
+    if(!(ksQ[0].X<-.07f))throw new Exception("without side memory the nearest side wins: "+ksQ[0]);
+    Console.WriteLine("PASS solid skin side memory: swept particle exits on its own side");
+}

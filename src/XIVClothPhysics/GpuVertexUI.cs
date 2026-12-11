@@ -38,7 +38,7 @@ public sealed partial class Plugin {
             if(gpuSwap is not {} swap)return;
             bool ok;
             try{ok=swap.Restore();}catch(Exception ex){ok=false;reason+=" | "+ex.GetBaseException().Message;}
-            gpuSwap=null;gpuPending=null;gpuFollow=false;gpuPulse=false;gpuMesh=null;gpuFollowBuiltFor=null;gpuFollowGroups=[];gpuFollowerDelta=[];gpuPushMemory=[];
+            gpuSwap=null;gpuPending=null;gpuFollow=false;gpuPulse=false;gpuMesh=null;gpuFollowBuiltFor=null;gpuFollowGroups=[];gpuFollowerDelta=[];gpuPushMemory=[];gpuLatestMemory=[];gpuPushShownModel=[];
             gpuStatus=(ok?T("已還原遊戲原本的頂點緩衝：","Restored the game's own vertex buffer: "):T("模型已被遊戲重新載入，只釋放了外掛的複本：","The game reloaded the model; only the plugin's copy was released: "))+reason;
         }
         ForceUiDraw(false);
@@ -86,7 +86,7 @@ public sealed partial class Plugin {
     string gpuFollowerSummary="",gpuPushStatus="";
     bool gpuFollowers=true,gpuFacePush=true,gpuShowFollowers=true;
     float gpuFaceGap=.003f;
-    bool gpuPushHold=true,gpuPushFreeFacesOnly=true,gpuPushSpread=true,gpuPushSkinOnly=true,gpuShowPush=true,gpuPushBindTolerance=true;float gpuPushMaxLift=.045f;Vector3[] gpuPushShown=[];LiftMesh? gpuSpreadFor;int[][] gpuSpreadNeighbours=[];int gpuPushPeakCount;float gpuPushPeakMm;double gpuPushPeakTime;Vector3[] gpuPushMemory=[];
+    bool gpuPushHold=true,gpuPushFreeFacesOnly=true,gpuPushSpread=true,gpuPushSkinOnly=true,gpuShowPush=true,gpuPushBindTolerance=true,gpuPushLatest=true;float gpuPushMaxLift=.045f;Vector3[] gpuPushShown=[];LiftMesh? gpuSpreadFor;int[][] gpuSpreadNeighbours=[];int gpuPushPeakCount;float gpuPushPeakMm;double gpuPushPeakTime;Vector3[] gpuPushMemory=[];
     static float GpuSkirtWeight(LiftMesh m,int v){
         float sum=0;
         foreach(var w in m.SkinWeights[v])if(w.Bone>=0&&w.Bone<m.SkinPalette.Length&&m.SkinPalette[w.Bone].StartsWith("j_sk_",StringComparison.Ordinal))sum+=w.Weight;
@@ -130,7 +130,8 @@ public sealed partial class Plugin {
                 local[i]=solver.LocalVertex(i);movable[i]=true;
             }
             gpuPushStatus="";
-            if(gpuFacePush&&BodyMeshWanted&&bodySurface is {ActiveFaces:>0} surface){
+            bool latest=gpuFacePush&&gpuPushLatest&&BodyMeshWanted&&bodySdfEnabled&&bodySdf!=null&&bodyActiveSource!=null;
+            if(!latest&&gpuFacePush&&BodyMeshWanted&&bodySurface is {ActiveFaces:>0} surface){
                 var toLocal=Quaternion.Conjugate(garmentRotation);
                 var aux=bodyActiveSource?.AuxiliaryFaces??[];
                 var solid=bodySdfEnabled&&bodySdfLive?bodySdf:null;
@@ -177,6 +178,7 @@ public sealed partial class Plugin {
             }
             var delta=new Vector3[count];var moved=new bool[count];
             for(int i=0;i<count;i++)if(movable[i]){delta[i]=Vector3.Transform(local[i]-pose.Render[i],pose.Pelvis);moved[i]=true;}
+            if(latest&&!LatestPosePush(mesh,solver,delta,movable))gpuPushStatus=T("｜最新姿勢檢查暫時無法使用","| latest-pose check unavailable");
             if(gpuFollowers&&gpuSelfFollow.Length==count)
                 for(int v=0;v<count;v++)if(gpuSelfFollow[v] is {} f){delta[v]=GpuVertexPatch.Blend(f,delta);moved[v]=true;}
             var offsets=GarmentSkinning.BindOffsets(delta,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,garmentBoneProbe.SkinCurrent,garmentDeform);
@@ -201,10 +203,67 @@ public sealed partial class Plugin {
                 $"Following physics: {n} vertices + {others} followers{(failed>0?$" ({failed} meshes failed)":"")} | max offset {worst*100:F1} cm | {gpuFollowFrames} updates")+gpuPushStatus;
         }catch(Exception ex){gpuFollowStatus=T("這一幀略過：","Frame skipped: ")+ex.GetBaseException().Message;}
     }
-    void DrawGpuPushOverlay(Matrix4x4 toWorld){
+    void DrawGpuPushOverlay(Matrix4x4 toWorld,Matrix4x4 modelToWorld){
         if(!gpuFollow||!gpuFacePush||!gpuShowPush)return;
         var drawList=ImGui.GetBackgroundDrawList(ImGui.GetMainViewport());
         foreach(var p in gpuPushShown){var w=Vector3.Transform(p,toWorld);if(gameGui.WorldToScreen(w,out var s))drawList.AddCircleFilled(s,3,0xE02020FFu);}
+        foreach(var p in gpuPushShownModel){var w=Vector3.Transform(p,modelToWorld);if(gameGui.WorldToScreen(w,out var s))drawList.AddCircleFilled(s,3,0xE02020FFu);}
+    }
+    // 0.5.67: the solver runs ~30 ms behind (interpolated pose) and the upload
+    // shows one frame later, so in fast moves the leg is already elsewhere. The
+    // final shape is checked against the LATEST body pose, in model space,
+    // exactly as the game will draw it: skin_now(points) + delta.
+    BodySdf? gpuLatestSdf;BodySdf? gpuLatestSdfFor;Vector3[] gpuPushShownModel=[];Vector3[] gpuLatestMemory=[];
+    bool LatestPosePush(LiftMesh mesh,GarmentXpbd solver,Vector3[] delta,bool[] movable){
+        var sdf=bodySdf;var source=bodyActiveSource;var reference=garmentBoneProbe.SkinReference;var current=garmentBoneProbe.SkinCurrent;
+        gpuPushShown=[];
+        if(sdf==null||source==null||reference.Length==0||current.Length!=reference.Length||sdf.VertexCount!=source.Points.Length)return false;
+        var valid=new bool[source.Points.Length];
+        var bodyNow=GarmentSkinning.SkinTolerant(source.Points,source.Weights,source.Palette,reference,current,valid,out _,bodyDeform);
+        if(!ReferenceEquals(gpuLatestSdfFor,sdf)){gpuLatestSdf=sdf.Twin();gpuLatestSdfFor=sdf;}
+        var twin=gpuLatestSdf!;twin.Update(bodyNow,valid);
+        int count=mesh.Points.Length;
+        var skinNow=GarmentSkinning.Skin(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,reference,current,garmentDeform);
+        var final=new Vector3[count];for(int i=0;i<count;i++)final[i]=skinNow[i]+(movable[i]?delta[i]:Vector3.Zero);
+        float[]? tolerance=null;
+        if(gpuPushBindTolerance&&bodySdfTolerance is {} nodeTol){
+            tolerance=new float[count];
+            for(int i=0;i<count;i++){int node=i<solver.VertexToNode.Length?solver.VertexToNode[i]:-1;tolerance[i]=node>=0&&node<nodeTol.Length?nodeTol[node]:float.PositiveInfinity;}
+        }
+        float gap=garmentSettings.Gap+gpuFaceGap;
+        GpuVertexPatch.SkinProbe probe=(Vector3 p,out float signed,out Vector3 normal)=>twin.Query(p,out signed,out normal);
+        var before=(Vector3[])final.Clone();
+        // Vertices first (the solver checked them against the older pose), then faces.
+        int vertexPushed=0;float maxPush=0;
+        for(int i=0;i<count;i++){
+            if(!movable[i]||!twin.Query(final[i],out float d,out var n))continue;
+            float need=Math.Min(gap,tolerance?[i]??gap);
+            if(d>=need)continue;float lift=need-d;if(lift>gpuPushMaxLift)continue;
+            final[i]+=n*lift;vertexPushed++;maxPush=Math.Max(maxPush,lift);
+        }
+        int pushed=GpuVertexPatch.PushFacesOut(final,null,mesh.Indices,movable,probe,gap,out float facePush,requireAllMovable:gpuPushFreeFacesOnly,maxLift:gpuPushMaxLift,tolerance:tolerance);
+        maxPush=Math.Max(maxPush,facePush);
+        var push=new Vector3[count];for(int i=0;i<count;i++)push[i]=final[i]-before[i];
+        if(gpuPushSpread){
+            if(!ReferenceEquals(gpuSpreadFor,mesh)){gpuSpreadNeighbours=GpuVertexPatch.Neighbours(mesh.Points,.03f);gpuSpreadFor=mesh;}
+            GpuVertexPatch.SpreadPush(push,mesh.Points,gpuSpreadNeighbours,movable,.03f);
+        }
+        if(gpuPushHold){if(gpuLatestMemory.Length!=count)gpuLatestMemory=new Vector3[count];GpuVertexPatch.HoldPush(push,gpuLatestMemory);}
+        var shown=new List<Vector3>();
+        for(int i=0;i<count;i++){
+            if(!movable[i])continue;
+            delta[i]+=push[i];
+            if(push[i].LengthSquared()>1e-6f)shown.Add(before[i]+push[i]);
+        }
+        gpuPushShownModel=shown.ToArray();
+        int total=Math.Max(pushed,vertexPushed);
+        var now=clock.Elapsed.TotalSeconds;
+        if(total>=gpuPushPeakCount||now-gpuPushPeakTime>1){gpuPushPeakCount=total;gpuPushPeakMm=maxPush*1000;gpuPushPeakTime=now;}
+        else gpuPushPeakMm=Math.Max(gpuPushPeakMm,maxPush*1000);
+        float worstFit=twin.Segments.Where(s=>s.Valid).Select(s=>s.FitError).DefaultIfEmpty(0).Max();
+        gpuPushStatus=T($"｜最新姿勢推出（近 1 秒最多）：{gpuPushPeakCount} 個頂點，{gpuPushPeakMm:F0} mm（跟隨誤差 {worstFit*1000:F0} mm）",
+            $" | latest-pose push (peak, last second): {gpuPushPeakCount} vertices, {gpuPushPeakMm:F0} mm (fit {worstFit*1000:F0} mm)");
+        return true;
     }
     // Purple: the other geometry moved with the solver (drawn with the window's wireframe).
     void DrawGpuFollowerOverlay(Matrix4x4 modelToWorld){
@@ -229,13 +288,13 @@ public sealed partial class Plugin {
         }
     }
     string GpuDiagnostics()=>string.Join("\n",new[]{
-        "XIV Cloth Physics 0.5.66",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
+        "XIV Cloth Physics 0.5.67",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
         "racial: "+racialStatus+$" | inherit parent {racialInheritParent}",
         $"swap: {(gpuSwap is {} s?$"LOD{s.Lod} {s.ByteWidth} bytes, {s.Slots.Length} slots, {s.Uploads} uploads":"none")}",
-        $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} skin-only {gpuPushSkinOnly} bind-tol {gpuPushBindTolerance} maxlift {gpuPushMaxLift*100:F1}cm hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} spread {gpuPushSpread} gap {gpuFaceGap*1000:F0}mm",
+        $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} skin-only {gpuPushSkinOnly} latest {gpuPushLatest} bind-tol {gpuPushBindTolerance} maxlift {gpuPushMaxLift*100:F1}cm hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} spread {gpuPushSpread} gap {gpuFaceGap*1000:F0}mm",
         garmentPelvisFitStatus,bodyFitStatus,BodySdfLiveStatus(),$"deep targets {garmentDeepTargets} autofit {bodyAutoFit} keep sides {garmentKeepSides} flips {garmentSideFlips} through-leg {garmentThroughLeg} held {garmentThroughLegCount:F0} untrap-held {garment?.UntrapHeldBack} guide-aware {garmentGuide.ContactAware} untrap {bodyUntrap} body-surface {bodySurface?.ActiveFaces} band {bodyBand*1000:F0}mm core x{bodyCoreScale:F2} residual {garment?.BodySurfaceResidual} ({garment?.BodySurfaceDepth*1000:F1}mm)",gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
     void DrawGpuVertexControls(LiftMesh mesh){
-        if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.66）","P3: rewrite the real skirt's vertices (experimental, 0.5.66)")))return;
+        if(!ImGui.CollapsingHeader(T("P3：直接改寫實際裙子的頂點（實驗，0.5.67）","P3: rewrite the real skirt's vertices (experimental, 0.5.67)")))return;
         EnsureGpuDraw();
         ImGui.TextWrapped(T("不再透過 12 根裙骨，而是把物理結果直接寫進遊戲的頂點緩衝，讓實際裙子照綠線變形。遊戲原本的緩衝不能改，所以先換成一份可寫的複本；隨時可以還原。",
             "Instead of the 12 skirt bones, the physics result is written straight into the game's vertex buffer so the real skirt follows the green wireframe. The game's buffer is read-only, so it is swapped for a writable copy; restore at any time."));
@@ -287,6 +346,7 @@ public sealed partial class Plugin {
                     ImGui.Checkbox(T("顯示這些跟隨的部分（紫線，需開啟下方的即時線框）","Show the followers (purple; needs the live wireframe below)"),ref gpuShowFollowers);
                 }
                 ImGui.Checkbox(T("B. 寫入前檢查三角面中心與邊的中點，切進身體的地方往外推","B. Before writing, check face centres and edge midpoints; push out where a face cuts into the body"),ref gpuFacePush);
+                if(gpuFacePush)ImGui.Checkbox(T("B 用最新姿勢檢查（0.5.67：物理用的姿勢落後約 30 ms，快速移動時用遊戲當下要畫的腿位置再推一次；需要實心皮膚）","B checks against the latest pose (0.5.67: the solver's pose lags ~30 ms; in fast moves, push again against where the game will draw the legs now; needs solid skin)"),ref gpuPushLatest);
                 if(gpuFacePush){
                     float mm=gpuFaceGap*1000;
                     if(ImGui.SliderFloat(T("B 的額外間距 (mm)","Extra gap for B (mm)"),ref mm,0,15,"%.0f"))gpuFaceGap=Math.Clamp(mm,0,15)/1000;

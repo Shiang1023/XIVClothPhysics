@@ -24,6 +24,9 @@ public sealed class BodySdf {
     public int Cells=>Segments.Sum(s=>s.Dist.Length);
     public int VertexCount=>rest.Length;
     BodySdf(Vector3[] rest,Segment[] segments){this.rest=rest;Segments=segments;}
+    // 0.5.67: same grids, own pose (e.g. the latest body pose next to the
+    // delayed one the solver uses).
+    public BodySdf Twin()=>new(rest,Segments.Select(s=>new Segment{Bone=s.Bone,Faces=s.Faces,Nx=s.Nx,Ny=s.Ny,Nz=s.Nz,Cell=s.Cell,Min=s.Min,Dist=s.Dist,Vertices=s.Vertices,RestCentroid=s.RestCentroid,RestSpread=s.RestSpread}).ToArray());
 
     // region: 0 face, 1 ab, 2 bc, 3 ca, 4 a, 5 b, 6 c (Ericson).
     public static Vector3 Closest(Vector3 p,Vector3 a,Vector3 b,Vector3 c,out int region){

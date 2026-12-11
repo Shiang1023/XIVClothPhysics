@@ -1541,3 +1541,14 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(sgMoved>.002f)throw new Exception($"hugging face pushed {sgMoved*1000:F1} mm");
     Console.WriteLine("PASS hugging face left alone (chord sag tolerated)");
 }
+{
+    // 0.5.67: a twin keeps its own pose while sharing the grids.
+    var twPts=new List<Vector3>();var twIdx=new List<int>();
+    for(int r=0;r<17;r++)for(int k=0;k<24;k++){float a=k*MathF.Tau/24;twPts.Add(new(.07f*MathF.Cos(a),-.4f*r/16,.07f*MathF.Sin(a)));}
+    for(int r=0;r<16;r++)for(int k=0;k<24;k++){int a0=r*24+k,a1=r*24+(k+1)%24,b0=a0+24,b1=a1+24;twIdx.AddRange([a0,b0,a1,a1,b0,b1]);}
+    var twRest=twPts.ToArray();var tw=BodySdf.Build(twRest,twIdx.ToArray(),new int[twRest.Length]);tw.Update(twRest,null);
+    var twin=tw.Twin();twin.Update(twRest.Select(v=>v+new Vector3(.2f,0,0)).ToArray(),null);
+    tw.Query(new(.05f,-.2f,0),out float twA,out _);twin.Query(new(.25f,-.2f,0),out float twB,out _);
+    if(MathF.Abs(twA+.02f)>.006f||MathF.Abs(twB+.02f)>.006f)throw new Exception($"sdf twin: {twA} {twB}");
+    Console.WriteLine("PASS solid skin twin follows its own pose");
+}

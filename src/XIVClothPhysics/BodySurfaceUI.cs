@@ -97,6 +97,9 @@ public sealed partial class Plugin {
         for(int k=0;k<local.Length;k++)bodyWorld[k]=Cloth.World(local[k],garmentOrigin,garmentRotation);
         surface.InvertNormals=bodyInvertNormals;surface.UntrapEnabled=bodyUntrap;
         surface.Update(bodyWorld,valid!=null&&valid.Length==local.Length?valid:null,Math.Clamp(bodyBand+.015f,.02f,.1f));
+        if(bodySdf!=null&&bodySdf.VertexCount==bodyWorld.Length){
+            try{bodySdf.Update(bodyWorld,valid!=null&&valid.Length==local.Length?valid:null);bodySdfLive=true;}catch(ArgumentException){bodySdfLive=false;}
+        }else bodySdfLive=false;
         return surface;
     }
     void FitCapsulesToBody(){

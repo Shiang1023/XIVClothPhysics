@@ -203,6 +203,11 @@ public sealed class GarmentXpbd {
     public int TetherClamps {get;private set;}
     int[] tetherSource=[];float[] tetherLength=[];float[] hingeWeight=[];
     public int BodySurfaceContacts {get;private set;}
+    // 0.5.62: solid skin, applied after the skin surface each iteration.
+    public BodySdf? Sdf {get;set;}
+    public float[]? SdfTolerance {get;set;}
+    public float SdfLimit {get;set;}=.02f;
+    public int SdfContacts {get;private set;}
     public int BodySurfaceResidual {get;private set;}
     public float BodySurfaceDepth {get;private set;}
     Vector3[] bodyTargets=[];
@@ -381,7 +386,7 @@ public sealed class GarmentXpbd {
         else ccd.Clear();
         bool meshActive=bodySurface!=null&&s.Body&&bodySurface.ActiveFaces>0;
         if(meshActive&&(!float.IsFinite(bodyBand)||bodyBand<.005f||bodyBand>.08f||!float.IsFinite(bodyLimit)||bodyLimit<.002f||bodyLimit>.05f))throw new ArgumentException("Invalid body surface band or correction limit");
-        BodySurfaceContacts=BodySurfaceResidual=0;BodySurfaceDepth=0;
+        BodySurfaceContacts=BodySurfaceResidual=0;BodySurfaceDepth=0;SdfContacts=0;
         bool sideActive=sideRecovery&&s.Body&&capsules!=null&&capsules.Count>0;
         if(sideActive)sideContacts.Begin(P,W,capsules!,dt,s.Gap,sideLimit);else sideContacts.Clear();
         RelievedPins=ResidualPinnedOverlap=0;MaxPinRelief=MaxPinnedPenetration=0;
@@ -528,6 +533,7 @@ public sealed class GarmentXpbd {
             }
             // Actual skin last, so the visible surface wins over the capsule core.
             if(meshActive)BodySurfaceContacts+=bodySurface!.Project(P,W,contactNormals,s.Gap,bodyBand,bodyLimit);
+            if(Sdf!=null&&s.Body)SdfContacts+=Sdf.Project(P,W,contactNormals,s.Gap,SdfLimit,SdfTolerance!=null&&SdfTolerance.Length==P.Length?SdfTolerance:null);
         }
         if(ccdActive)ccd.Inspect(P);
         if(meshActive)(BodySurfaceResidual,BodySurfaceDepth)=bodySurface!.Residual(P,W,bodyBand);

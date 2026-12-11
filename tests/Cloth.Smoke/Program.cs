@@ -1448,3 +1448,36 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(tlSides.Apply(tlP,tlPrev,tlV,[1f],[tlLeg],Vector3.UnitZ,.003f)!=1||!(tlP[0].Z>.07f))throw new Exception("thigh root side: "+tlP[0]);
     Console.WriteLine("PASS through-leg targets and thigh-root side memory");
 }
+{
+    // 0.5.62: solid skin (signed distance per bone segment).
+    // Open tube (a "thigh" cut at both ends), radius 7 cm, 40 cm long, outward winding.
+    var sdfPts=new List<Vector3>();var sdfIdx=new List<int>();int sdfRing=24,sdfRows=17;
+    for(int r=0;r<sdfRows;r++)for(int k=0;k<sdfRing;k++){float a=k*MathF.Tau/sdfRing;sdfPts.Add(new(.07f*MathF.Cos(a),-.4f*r/(sdfRows-1),.07f*MathF.Sin(a)));}
+    for(int r=0;r+1<sdfRows;r++)for(int k=0;k<sdfRing;k++){
+        int a0=r*sdfRing+k,a1=r*sdfRing+(k+1)%sdfRing,b0=a0+sdfRing,b1=a1+sdfRing;
+        sdfIdx.AddRange([a0,b0,a1,a1,b0,b1]);
+    }
+    var sdfRest=sdfPts.ToArray();
+    var sdf=BodySdf.Build(sdfRest,sdfIdx.ToArray(),new int[sdfRest.Length]);
+    sdf.Update(sdfRest,null);
+    bool okMid=sdf.Query(new(0,-.2f,0),out float dMid,out var nMid);
+    bool okDeep=sdf.Query(new(.05f,-.2f,0),out float dDeep,out var nDeep);
+    bool okOut=sdf.Query(new(.1f,-.2f,0),out float dOut,out _);
+    bool okEnd=sdf.Query(new(0,-.44f,0),out float dEnd,out _);
+    if(!(okMid&&MathF.Abs(dMid+.07f)<.006f&&okDeep&&MathF.Abs(dDeep+.02f)<.006f&&nDeep.X>.9f&&okOut&&MathF.Abs(dOut-.03f)<.006f&&(!okEnd||dEnd>0)))
+        throw new Exception($"sdf tube: mid {dMid} deep {dDeep} n {nDeep} out {dOut} end {okEnd}:{dEnd}");
+    // The segment follows its skin: rotate the leg 60 degrees and move it.
+    var sdfRot=Quaternion.CreateFromAxisAngle(Vector3.UnitZ,1.05f);var sdfMove=new Vector3(.3f,.1f,-.2f);
+    var sdfNow=sdfRest.Select(v=>Vector3.Transform(v,sdfRot)+sdfMove).ToArray();
+    sdf.Update(sdfNow,null);
+    var sdfProbe=Vector3.Transform(new Vector3(.05f,-.2f,0),sdfRot)+sdfMove;
+    if(!sdf.Query(sdfProbe,out float dMoved,out var nMoved)||MathF.Abs(dMoved+.02f)>.006f||Vector3.Dot(nMoved,Vector3.Transform(Vector3.UnitX,sdfRot))<.9f)
+        throw new Exception($"sdf moved: {dMoved} {nMoved}");
+    // A particle buried 5 cm deep is pushed all the way out on its own side.
+    Vector3[] sdfP=[sdfProbe];
+    for(int it=0;it<10;it++)sdf.Project(sdfP,[1f],null,.003f,.02f,null);
+    var sdfAxis=Vector3.Transform(new Vector3(0,-.2f,0),sdfRot)+sdfMove;
+    float sdfR=Vector3.Distance(sdfP[0],sdfAxis);
+    if(!(sdfR>.07f&&Vector3.Dot(sdfP[0]-sdfAxis,Vector3.Transform(Vector3.UnitX,sdfRot))>0))throw new Exception($"sdf push out: radius {sdfR}");
+    Console.WriteLine($"PASS solid skin: tube depth {dMid*1000:F0} mm, follows a moved leg, buried particle pushed out to {sdfR*1000:F0} mm ({sdf.Cells} cells)");
+}

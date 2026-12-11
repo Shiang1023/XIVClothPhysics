@@ -219,6 +219,7 @@ public sealed partial class Plugin {
     }
     void StepGarment(){
         c1FreshStep=false;
+        EnsureBodySdf();
         if(garment!=null&&garmentSource!=null&&!ReferenceEquals(garmentRestDeform,garmentDeform))RebuildGarmentRest(garmentSource);
         var g=garment;if(g==null)return;
         garmentActorVelocityValid=false;
@@ -320,6 +321,7 @@ public sealed partial class Plugin {
                 float legCore=Math.Max(BodyCoreScale,.01f);
                 var skinLegs=worldCapsules.Length==5?worldCapsules.Skip(1).Select(c=>c with{Radius=c.Radius/legCore}).ToArray():Array.Empty<BodyCapsule>();
                 g.ThroughLegCapsules=garmentThroughLeg&&skinLegs.Length>0?skinLegs:null;
+                g.Sdf=bodySdfEnabled&&bodySdfLive&&stepBody!=null?bodySdf:null;g.SdfTolerance=bodySdfTolerance;
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd&&!skinFirst,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
@@ -577,6 +579,8 @@ public sealed partial class Plugin {
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
                 ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | solver {garmentMs:F2} ms | max offset {g.MaxDisplacement*1000:F1} mm");
+                if(ImGui.Checkbox(T("實心皮膚碰撞（0.5.62：皮膚當成實心，不論陷多深都知道往哪邊、推多遠，不再靠膠囊；建立需數秒）","Solid skin collision (0.5.62: the skin is solid, so any depth knows which way and how far to push, no capsule needed; takes a few seconds to build)"),ref bodySdfEnabled))bodySdfKey=null;
+                if(bodySdfEnabled)ImGui.TextWrapped(BodySdfLiveStatus());
                 ImGui.Checkbox(T("記住布料在腿的哪一側（0.5.58：穿進腿裡越過中線時，放回原本那一側，不再從另一側掉出去）","Remember which side of each leg the cloth is on (0.5.58: cloth that crosses a leg's centre is put back on its own side instead of falling out the far side)"),ref garmentKeepSides);
                 if(garmentKeepSides)ImGui.TextWrapped(T($"已放回原側：{garmentSideFlips} 次",$"Put back on its side: {garmentSideFlips} times"));
                 ImGui.Checkbox(T("骨骼目標在腿的另一側時不再拉布料穿過腿（0.5.60 也擋住「卡進身體自動拉回」；0.5.59：張得更開時，骨骼帶出的裙子在大腿後面，會把布料直接拉穿過去）","Do not pull cloth through a leg toward a target on its far side (0.5.59: with legs wider, the bone-driven skirt sits behind the thigh and pulled the cloth straight through)"),ref garmentThroughLeg);

@@ -310,6 +310,8 @@ public sealed class BodySdf {
     // too, moving the face's vertices, with the same per-face side memory.
     int[] faceCandidates=[];int faceCandidateCount;int[] faceMemorySegment=[];Vector3[] faceMemoryNormal=[];
     public int FaceContacts {get;private set;}
+    public float CurveRadius {get;set;}=.07f;
+    public float MaxSag {get;set;}=.03f;
     public int FaceRescues {get;private set;}
     public void BeginFaces(Vector3[] p,float[] w,(int A,int B,int C)[] faces,float reach=.08f){
         if(faceMemorySegment.Length!=faces.Length){faceMemorySegment=new int[faces.Length];faceMemoryNormal=new Vector3[faces.Length];faceCandidates=new int[faces.Length];Array.Fill(faceMemorySegment,-1);}
@@ -327,16 +329,23 @@ public sealed class BodySdf {
         for(int k=0;k<faceCandidateCount;k++){
             int f=faceCandidates[k];var (a,b,c)=faces[f];
             for(int sample=0;sample<4;sample++){
-                int count;Vector3 at;
+                int count;Vector3 at;float span;
                 switch(sample){
-                    case 0:at=(p[a]+p[b]+p[c])/3;verts[0]=a;verts[1]=b;verts[2]=c;count=3;break;
-                    case 1:at=(p[a]+p[b])*.5f;verts[0]=a;verts[1]=b;count=2;break;
-                    case 2:at=(p[b]+p[c])*.5f;verts[0]=b;verts[1]=c;count=2;break;
-                    default:at=(p[c]+p[a])*.5f;verts[0]=c;verts[1]=a;count=2;break;
+                    case 0:at=(p[a]+p[b]+p[c])/3;verts[0]=a;verts[1]=b;verts[2]=c;count=3;
+                        span=MathF.Sqrt(Math.Max(Vector3.DistanceSquared(p[a],p[b]),Math.Max(Vector3.DistanceSquared(p[b],p[c]),Vector3.DistanceSquared(p[c],p[a]))));break;
+                    case 1:at=(p[a]+p[b])*.5f;verts[0]=a;verts[1]=b;count=2;span=Vector3.Distance(p[a],p[b]);break;
+                    case 2:at=(p[b]+p[c])*.5f;verts[0]=b;verts[1]=c;count=2;span=Vector3.Distance(p[b],p[c]);break;
+                    default:at=(p[c]+p[a])*.5f;verts[0]=c;verts[1]=a;count=2;span=Vector3.Distance(p[c],p[a]);break;
                 }
                 if(!Query(at,out float d,out var n,out int seg))continue;
+                // 0.5.66: a straight edge between two points resting on a round
+                // leg dips into it by the sagitta L^2/(8R). That is normal for a
+                // coarse mesh; pushing it out lifted every hugging face and the
+                // whole skirt crept up to the waist. Only deeper than that counts.
+                float sag=Math.Min(span*span/(8*CurveRadius),MaxSag);
                 float need=gap;
                 if(tolerance!=null)for(int i=0;i<count;i++)if(verts[i]<tolerance.Length)need=Math.Min(need,tolerance[verts[i]]);
+                need-=sag;
                 if(d>=need)continue;
                 if(KeepSides&&faceMemorySegment[f]==seg){
                     var remembered=Vector3.Transform(faceMemoryNormal[f],Segments[seg].R);

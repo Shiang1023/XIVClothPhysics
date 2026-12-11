@@ -1526,3 +1526,18 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(new Vector2(fcMid.X,fcMid.Z).Length()>=.069f&&fc.FaceContacts>0))throw new Exception($"face contact: mid {fcMid}, contacts {fc.FaceContacts}");
     Console.WriteLine("PASS solid skin face contact lifts a sheet off the thigh");
 }
+{
+    // 0.5.66: a face hugging a thigh (vertices on the skin, chord dips in) is left alone.
+    var sgPts=new List<Vector3>();var sgIdx=new List<int>();
+    for(int r=0;r<17;r++)for(int k=0;k<24;k++){float a=k*MathF.Tau/24;sgPts.Add(new(.07f*MathF.Cos(a),-.4f*r/16,.07f*MathF.Sin(a)));}
+    for(int r=0;r<16;r++)for(int k=0;k<24;k++){int a0=r*24+k,a1=r*24+(k+1)%24,b0=a0+24,b1=a1+24;sgIdx.AddRange([a0,b0,a1,a1,b0,b1]);}
+    var sgRest=sgPts.ToArray();var sg=BodySdf.Build(sgRest,sgIdx.ToArray(),new int[sgRest.Length]);sg.Update(sgRest,null);
+    float sgA=.6f;   // vertices 0.6 rad apart on the skin (+3 mm)
+    Vector3[] sgP=[new(.073f*MathF.Cos(-sgA),-.15f,.073f*MathF.Sin(-sgA)),new(.073f*MathF.Cos(sgA),-.15f,.073f*MathF.Sin(sgA)),new(.073f,-.25f,0)];
+    var sgBefore=(Vector3[])sgP.Clone();(int,int,int)[] sgFaces=[(0,1,2)];float[] sgW=[1,1,1];
+    sg.BeginStep(sgP,sgW);sg.BeginFaces(sgP,sgW,sgFaces);
+    for(int it=0;it<12;it++)sg.ProjectFaces(sgP,sgW,sgFaces,null,.003f,.02f,null);
+    float sgMoved=sgP.Zip(sgBefore,(x,y)=>Vector3.Distance(x,y)).Max();
+    if(sgMoved>.002f)throw new Exception($"hugging face pushed {sgMoved*1000:F1} mm");
+    Console.WriteLine("PASS hugging face left alone (chord sag tolerated)");
+}

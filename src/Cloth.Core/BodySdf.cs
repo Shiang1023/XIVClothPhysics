@@ -265,17 +265,39 @@ public sealed class BodySdf {
     // 0.5.63: which segment each particle touched this step (for friction).
     int[] touch=[];Vector3[] touchNormal=[];
     public int Stuck {get;private set;}
-    public void BeginStep(int count){
-        if(touch.Length!=count){touch=new int[count];touchNormal=new Vector3[count];}
-        Array.Fill(touch,-1);
+    // 0.5.64: side memory inside the solid skin. A fast move can carry cloth
+    // past a thigh's middle within one step; the nearest skin is then on the
+    // far side and the plain push finished the crossing before any end-of-step
+    // check could see it. Each particle keeps, in the segment's own frame, the
+    // outward direction it had while it was last outside; if a push would send
+    // it out the opposite way, it is pushed back along the remembered side.
+    int[] memorySegment=[];Vector3[] memoryNormal=[];
+    public int SideRescues {get;private set;}
+    public bool KeepSides {get;set;}=true;
+    public void BeginStep(Vector3[] p,float[] w){
+        int count=p.Length;
+        if(touch.Length!=count){touch=new int[count];touchNormal=new Vector3[count];memorySegment=new int[count];memoryNormal=new Vector3[count];Array.Fill(memorySegment,-1);}
+        Array.Fill(touch,-1);SideRescues=0;
+        if(!KeepSides)return;
+        for(int i=0;i<count;i++){
+            if(w[i]==0||!Query(p[i],out float d,out var n,out int seg))continue;
+            if(d<-.005f)continue;   // already inside: keep the side it had before
+            var s=Segments[seg];
+            memorySegment[i]=seg;memoryNormal[i]=Vector3.Transform(n,Quaternion.Conjugate(s.R));
+        }
     }
+    public void BeginStep(int count)=>BeginStep(new Vector3[count],new float[count]);
     public int Project(Vector3[] p,float[] w,Vector3[]? contactNormals,float gap,float limit,float[]? tolerance){
         Contacts=0;MaxCorrection=0;
         for(int i=0;i<p.Length;i++){
             if(w[i]==0||!Query(p[i],out float d,out var n,out int seg))continue;
             float need=Math.Min(gap,tolerance!=null&&i<tolerance.Length?tolerance[i]:gap);
+            if(d>=need){if(touch.Length==p.Length&&d<need+.004f){touch[i]=seg;touchNormal[i]=n;}continue;}
+            if(KeepSides&&memorySegment.Length==p.Length&&memorySegment[i]==seg){
+                var remembered=Vector3.Transform(memoryNormal[i],Segments[seg].R);
+                if(Vector3.Dot(n,remembered)<0){n=remembered;d=Math.Min(d,-Math.Abs(d));SideRescues++;}
+            }
             if(touch.Length==p.Length&&d<need+.004f){touch[i]=seg;touchNormal[i]=n;}
-            if(d>=need)continue;
             float move=Math.Min(need-d,limit);var correction=n*move;
             p[i]+=correction;if(contactNormals!=null)contactNormals[i]+=correction;
             Contacts++;MaxCorrection=Math.Max(MaxCorrection,move);

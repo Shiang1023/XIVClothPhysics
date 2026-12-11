@@ -321,7 +321,7 @@ public sealed partial class Plugin {
                 float legCore=Math.Max(BodyCoreScale,.01f);
                 var skinLegs=worldCapsules.Length==5?worldCapsules.Skip(1).Select(c=>c with{Radius=c.Radius/legCore}).ToArray():Array.Empty<BodyCapsule>();
                 g.ThroughLegCapsules=garmentThroughLeg&&skinLegs.Length>0?skinLegs:null;
-                g.Sdf=bodySdfEnabled&&bodySdfLive&&stepBody!=null?bodySdf:null;g.SdfTolerance=bodySdfTolerance;g.SdfFriction=bodySdfFrictionOn?bodySdfFriction:0;
+                g.Sdf=bodySdfEnabled&&bodySdfLive&&stepBody!=null?bodySdf:null;g.SdfTolerance=bodySdfTolerance;g.SdfFriction=bodySdfFrictionOn?bodySdfFriction:0;g.SdfKeepSides=bodySdfKeepSides;
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd&&!skinFirst,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;
@@ -584,6 +584,7 @@ public sealed partial class Plugin {
                     ImGui.TextWrapped(BodySdfLiveStatus());
                     ImGui.Checkbox(T("皮膚摩擦（0.5.63：貼在腿上的布料跟著那段腿一起動，不會從抬起的大腿上滑到後面）","Skin friction (0.5.63: cloth resting on a leg moves with it instead of sliding off a rising thigh)"),ref bodySdfFrictionOn);
                     if(bodySdfFrictionOn)ImGui.SliderFloat(T("摩擦力（1＝完全黏住）","Friction (1 = sticks)"),ref bodySdfFriction,0,1,"%.2f");
+                    ImGui.Checkbox(T("實心皮膚記住布料在哪一側（0.5.64：快速移動時布料一下子越過大腿中線，也從原本那一側推出）","Solid skin keeps the cloth's side (0.5.64: cloth carried past a thigh's middle by a fast move is still pushed out on its own side)"),ref bodySdfKeepSides);
                 }
                 ImGui.Checkbox(T("記住布料在腿的哪一側（0.5.58：穿進腿裡越過中線時，放回原本那一側，不再從另一側掉出去）","Remember which side of each leg the cloth is on (0.5.58: cloth that crosses a leg's centre is put back on its own side instead of falling out the far side)"),ref garmentKeepSides);
                 if(garmentKeepSides)ImGui.TextWrapped(T($"已放回原側：{garmentSideFlips} 次",$"Put back on its side: {garmentSideFlips} times"));

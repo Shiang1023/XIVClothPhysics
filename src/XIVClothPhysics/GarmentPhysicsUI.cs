@@ -346,6 +346,7 @@ public sealed partial class Plugin {
         garmentRest=false;garmentAnchors=true;garmentShowCapsules=true;garmentPoseView=true;garmentAnatomicalGpose=true;
         garmentThigh=.075f;garmentCalf=.052f;garmentPelvis=.085f;garmentColliderOffset=0;garmentFriction=.15f;garmentSelfGap=.004f;
         garmentAnchor=.20f;garmentWeld=true;
+        ApplyCollisionFixDefaults();
     }
     void DrawGarmentPhysics(LiftMesh current){
         ImGui.Separator();ImGui.PushID("B74Garment");
@@ -382,7 +383,10 @@ public sealed partial class Plugin {
             if(ImGui.Checkbox(T("執行 XPBD","Run XPBD"),ref garmentRun)){garmentLast=clock.Elapsed.TotalSeconds;garmentAccum=0;garmentHaveRoot=false;}
             if(garmentBoneCollision&&garmentSettings.Body){ImGui.SameLine();if(ImGui.Button(T("站立時重新校準骨盆","Recalibrate pelvis while standing")))RestartGarment();}
             DrawSimpleFeel(g);
-            ImGui.Checkbox(T("顯示進階設定（研究用參數）","Show advanced settings (research parameters)"),ref garmentAdvanced);
+            if(!developerMode)DrawSimpleRealSkirt(current);
+            ImGui.Separator();
+            ImGui.Checkbox(T("顯示進階設定","Show advanced settings"),ref garmentAdvanced);
+            Tip("所有研究用參數與 0.5.42 之後的修正開關（預設都已開啟，平常不需要動）。","All research parameters and the fix switches since 0.5.42 (all on by default; normally nothing to change).");
             if(garmentAdvanced){
             if(ImGui.CollapsingHeader(T("動作來源","Motion source"))){
             string[] motions=[T("靜止","Stand"),T("模擬擺動","Synthetic sway"),T("角色根節點","Live root motion")];
@@ -579,26 +583,10 @@ public sealed partial class Plugin {
             if(!developerMode){
                 ImGui.TextWrapped(garmentRun?garmentStatus:T("已暫停；勾選執行 XPBD 可繼續。","Paused; enable Run XPBD to continue.")+" | "+garmentStatus);
                 ImGui.TextWrapped($"Capsules {garmentLocalCapsules.Length} | solver {garmentMs:F2} ms | max offset {g.MaxDisplacement*1000:F1} mm");
-                if(ImGui.Checkbox(T("實心皮膚碰撞（0.5.62：皮膚當成實心，不論陷多深都知道往哪邊、推多遠，不再靠膠囊；建立需數秒）","Solid skin collision (0.5.62: the skin is solid, so any depth knows which way and how far to push, no capsule needed; takes a few seconds to build)"),ref bodySdfEnabled))bodySdfKey=null;
-                if(bodySdfEnabled){
-                    ImGui.TextWrapped(BodySdfLiveStatus());
-                    ImGui.Checkbox(T("皮膚摩擦（0.5.63：貼在腿上的布料跟著那段腿一起動，不會從抬起的大腿上滑到後面）","Skin friction (0.5.63: cloth resting on a leg moves with it instead of sliding off a rising thigh)"),ref bodySdfFrictionOn);
-                    if(bodySdfFrictionOn)ImGui.SliderFloat(T("摩擦力（1＝完全黏住）","Friction (1 = sticks)"),ref bodySdfFriction,0,1,"%.2f");
-                    ImGui.Checkbox(T("實心皮膚記住布料在哪一側（0.5.64：快速移動時布料一下子越過大腿中線，也從原本那一側推出）","Solid skin keeps the cloth's side (0.5.64: cloth carried past a thigh's middle by a fast move is still pushed out on its own side)"),ref bodySdfKeepSides);
-                    ImGui.Checkbox(T("實心皮膚也檢查三角面（0.5.66：只推真的被大腿穿過的面，貼著腿的正常弧度不推）","Solid skin checks faces too (0.5.65: pushes a big triangle off a thigh poking through its middle even when all its vertices are outside)"),ref bodySdfFaces);
-                }
-                ImGui.Checkbox(T("記住布料在腿的哪一側（0.5.58：穿進腿裡越過中線時，放回原本那一側，不再從另一側掉出去）","Remember which side of each leg the cloth is on (0.5.58: cloth that crosses a leg's centre is put back on its own side instead of falling out the far side)"),ref garmentKeepSides);
-                if(garmentKeepSides)ImGui.TextWrapped(T($"已放回原側：{garmentSideFlips} 次",$"Put back on its side: {garmentSideFlips} times"));
-                ImGui.Checkbox(T("骨骼目標在腿的另一側時不再拉布料穿過腿（0.5.60 也擋住「卡進身體自動拉回」；0.5.59：張得更開時，骨骼帶出的裙子在大腿後面，會把布料直接拉穿過去）","Do not pull cloth through a leg toward a target on its far side (0.5.59: with legs wider, the bone-driven skirt sits behind the thigh and pulled the cloth straight through)"),ref garmentThroughLeg);
-                if(garmentThroughLeg)ImGui.TextWrapped(T($"目前被擋下的目標：約 {garmentThroughLegCount:F0} 個",$"Targets held back now: about {garmentThroughLegCount:F0}"));
-                ImGui.Checkbox(T("偵測更深的下沉目標（0.5.57：大腿較粗時，骨骼帶動的裙擺目標深陷大腿內也能察覺，不再把布料拉進腿裡）","Notice deeper sunk targets (0.5.57: with thick thighs, hem targets deep inside the leg are noticed and no longer pull the cloth in)"),ref garmentDeepTargets);
-                if(ImGui.Checkbox(T("自動依實際體表擬合膠囊半徑（0.5.57，大腿較粗的 Bibo+ 需要）","Fit capsule radii to the actual skin automatically (0.5.57, needed for thicker Bibo+ thighs)"),ref bodyAutoFit))bodyAutoFitFor=null;
-                if(bodyAutoFit&&bodyFitStatus.Length>0)ImGui.TextWrapped(bodyFitStatus);
-                if(ImGui.Checkbox(T("腰部膠囊不超過裙子本身的腰圍（0.5.51，原版裙子沒有臀部皮膚時特別需要）","Keep the pelvis capsule inside the skirt's own waist (0.5.51, needed when there is no hip skin, e.g. vanilla skirts)"),ref garmentPelvisFit))garmentPelvisCap=float.NaN;
-                if(garmentPelvisFitStatus.Length>0)ImGui.TextWrapped(garmentPelvisFitStatus);
                 if(garmentPoseEvidence is GarmentXpbd.PoseEvidence brief&&brief.PinnedOverlap>0)ImGui.TextWrapped(T($"注意：{brief.PinnedOverlap} 個固定粒子與碰撞體重疊。",$"Warning: {brief.PinnedOverlap} pinned particles overlap capsule proxies."));
                 if(!garmentRun||garmentPoseInterrupted)ImGui.TextWrapped(garmentSkinStatus);
             }
+            if(developerMode||garmentAdvanced)DrawCollisionFixes();
             if(garmentAdvanced&&ImGui.CollapsingHeader(T("詳細診斷","Detailed diagnostics"))){
             if(garmentAppliedPose!=null)ImGui.TextWrapped("LBS evidence below: latest sampled candidate, not delayed solver pose");
             ImGui.TextWrapped(garmentSkinStatus);

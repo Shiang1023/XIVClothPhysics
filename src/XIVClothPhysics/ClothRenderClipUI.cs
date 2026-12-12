@@ -38,9 +38,16 @@ public sealed partial class Plugin {
                 }catch(Exception ex){CancelC1("Clip failed: "+ex.Message);}
             }
         }
-        DrawSkirtWrite(mesh,g,ready);
-        DrawRacialDeformControls();
-        DrawGpuVertexControls(mesh);
+        // 0.5.68: Brio skirt bones, racial deformation and the step-by-step P3
+        // tools live under the advanced settings; publishing runs regardless.
+        if(developerMode||(garmentAdvanced&&ImGui.CollapsingHeader(T("實際角色寫回（Brio 裙骨、種族修正、P3 分步工具）","Writing to the character (Brio skirt bones, racial deformation, P3 step tools)")))){
+            DrawSkirtWrite(mesh,g,ready);
+            DrawRacialDeformControls();
+            DrawGpuVertexControls(mesh);
+        }else{
+            PublishSkirtWrite(mesh,g,ready);
+            RefreshRacialDeform();
+        }
         DrawWorldCloth(mesh,g);
         if(!garmentAdvanced)return;
         DrawSnapshot(mesh,g,ready);

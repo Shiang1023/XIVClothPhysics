@@ -46,6 +46,8 @@ public sealed partial class Plugin {
     // to the pinned (skinned) waist; shrink at once, grow back slowly.
     // 0.5.58: keep each particle on its own side of the legs.
     float garmentRootY;bool garmentGround=true;
+    // 0.5.70: smooth transition when a pose is applied at once.
+    bool garmentSmoothJumps=true;float garmentJumpSeconds=.6f,garmentLastJump;int garmentJumpCount;
     readonly GarmentLegSides garmentLegSides=new();bool garmentKeepSides=true,garmentThroughLeg=true;int garmentSideFlips;float garmentThroughLegCount;
     bool garmentPelvisFit=true,garmentDeepTargets=true,bodyAutoFit=true;object? bodyAutoFitFor;float garmentPelvisCap=float.NaN;string garmentPelvisFitStatus="";
     void CapPelvisToGarment(BodyCapsule[] capsules,Vector3[] local,GarmentXpbd solver){
@@ -270,6 +272,10 @@ public sealed partial class Plugin {
         bool sync=garmentSyncPose&&garmentMotion==2&&garmentSettings.Body&&garmentBoneCollision;
         if(sync){
             if(garmentPoseInterrupted)ClearPoseTimeline();
+            if(garmentFreshPose&&garmentSmoothJumps&&garmentTimeline.Count>0){
+                float jump=garmentTimeline.JumpTo(garmentSkinRender,BodyMeshWanted&&bodyLocal.Length>0?bodyLocal:null);
+                if(jump>.12f){garmentTimeline.BeginTransition(garmentJumpSeconds);garmentJumpCount++;garmentLastJump=jump;}
+            }
             if(garmentFreshPose||garmentTimeline.Count==0||garmentSkinPins&&garmentAppliedPose is { } prior&&prior.Nodes.Length!=g.P.Length)
                 garmentTimeline.Add(new(now,target,targetQ,garmentAlignment.Frame.Rotation,garmentLocalCapsules,garmentSkinNodes,garmentSkinRender,
                     garmentAlignment.Frame.Translation,garmentBoneProbe.Scene,
@@ -277,7 +283,7 @@ public sealed partial class Plugin {
         }else ClearPoseTimeline();
         if(garmentPureSkin){
             if(sync){
-                garmentAppliedPose=garmentTimeline.Evaluate(now-GarmentDelay());
+                garmentAppliedPose=garmentTimeline.EvaluateSmooth(now-GarmentDelay());
                 target=garmentAppliedPose.Origin;targetQ=garmentAppliedPose.Rotation;
             }
             var pureNodes=garmentAppliedPose?.Nodes??garmentSkinNodes;
@@ -287,7 +293,7 @@ public sealed partial class Plugin {
         }
         if(garmentPoseInterrupted){
             // No catch-up impulse after a rejected/missing pose.
-            if(sync)garmentAppliedPose=garmentTimeline.Evaluate(now-GarmentDelay());
+            if(sync)garmentAppliedPose=garmentTimeline.EvaluateSmooth(now-GarmentDelay());
             var resetNodes=garmentAppliedPose?.Nodes??garmentSkinNodes;
             garmentOrigin=garmentAppliedPose?.Origin??target;garmentRotation=garmentAppliedPose?.Rotation??targetQ;
             g.Reset(garmentOrigin,garmentRotation,garmentSkinPins?resetNodes:null);
@@ -307,7 +313,7 @@ public sealed partial class Plugin {
             for(int i=0;i<steps;i++){
                 garmentTime+=h;
                 if(sync){
-                    garmentAppliedPose=garmentTimeline.Evaluate(now-GarmentDelay()-garmentAccum+h);
+                    garmentAppliedPose=garmentTimeline.EvaluateSmooth(now-GarmentDelay()-garmentAccum+h);
                     garmentOrigin=garmentAppliedPose.Origin;garmentRotation=garmentAppliedPose.Rotation;
                 }else if(garmentMotion==1){
                     float t=(float)garmentTime;

@@ -13,7 +13,7 @@ public sealed partial class Plugin {
     void ApplyCollisionFixDefaults(){
         bodySdfEnabled=true;bodySdfFrictionOn=true;bodySdfFriction=.6f;bodySdfKeepSides=true;bodySdfFaces=true;bodySdfKey=null;
         garmentKeepSides=true;garmentThroughLeg=true;garmentDeepTargets=true;
-        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
+        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;garmentSmoothJumps=true;garmentJumpSeconds=.6f;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
         racialDeform=true;racialInheritParent=true;racialRest=true;racialModelOverride=0;ResetRacialDeform();
         gpuFollowers=true;gpuFollowBuiltFor=null;gpuFacePush=true;gpuPushLatest=true;gpuPushSkinOnly=true;gpuPushBindTolerance=true;
         gpuPushMaxLift=.045f;gpuPushHold=true;gpuPushFreeFacesOnly=true;gpuPushSpread=true;gpuFaceGap=.003f;
@@ -85,6 +85,14 @@ public sealed partial class Plugin {
         Toggle("偵測更深的下沉目標","Notice deeper sunk targets",ref garmentDeepTargets,
             "0.5.57：大腿較粗時，深陷腿內的骨骼目標也能察覺，不再把布料拉進腿裡。",
             "0.5.57: with thick thighs, targets deep inside the leg are noticed and no longer pull the cloth in.");
+        Toggle("姿勢突然改變時平滑過渡","Smooth transition when the pose changes at once",ref garmentSmoothJumps,
+            "0.5.70：Brio 直接套用姿勢時，身體在設定的時間內從舊姿勢動到新姿勢，讓腿把布料推開或撐起，而不是直接從穿模的形狀開始。",
+            "0.5.70: when Brio applies a pose at once, the body moves from the old pose to the new one over the set time, so the legs push or lift the cloth instead of starting from a clipped shape.");
+        if(garmentSmoothJumps){
+            ImGui.SliderFloat(T("過渡時間 (秒)","Transition time (s)"),ref garmentJumpSeconds,.2f,2,"%.1f");
+            Tip("越長越不容易穿模，但套用姿勢後要等越久才定型。","Longer is safer but the cloth takes longer to settle after a pose change.");
+            ImGui.TextWrapped(T($"已平滑過渡：{garmentJumpCount} 次（上次跳變 {garmentLastJump*100:F0} cm）{(garmentTimeline.InTransition?"｜過渡中":"")}",$"Smoothed: {garmentJumpCount} times (last jump {garmentLastJump*100:F0} cm){(garmentTimeline.InTransition?" | in transition":"")}"));
+        }
         Toggle("地面碰撞","Ground collision",ref garmentGround,
             "0.5.69：以角色站立點的高度當地面，躺下或跪坐時長裙不會穿過地板。",
             "0.5.69: the actor's root height is the floor, so a long skirt does not fall through it when lying or kneeling.");

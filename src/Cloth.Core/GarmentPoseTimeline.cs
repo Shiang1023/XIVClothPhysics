@@ -20,7 +20,35 @@ public sealed class GarmentPoseTimeline {
     public int HeldOldest {get;private set;}
     public int HeldNewest {get;private set;}
     public int Interpolated {get;private set;}
-    public void Clear(){samples.Clear();HeldOldest=HeldNewest=Interpolated=0;}
+    public void Clear(){samples.Clear();HeldOldest=HeldNewest=Interpolated=0;transitionFrom=null;}
+    // 0.5.70: a pose applied at once (Brio) gives the cloth no motion to react
+    // to; the solver would start from the bone-driven shape, which may already
+    // have the legs through the skirt. Instead the body is blended from the
+    // last pose into the new one over a short time, so the legs push the cloth.
+    Pose? transitionFrom;double transitionStart,transitionLength;
+    public bool InTransition=>transitionFrom!=null;
+    public Pose? Latest=>samples.Count==0?null:samples[^1];
+    // Largest move of any garment or body point between the latest sample and a candidate.
+    public float JumpTo(Vector3[] render,Vector3[]? body){
+        if(samples.Count==0)return 0;var last=samples[^1];float worst=0;
+        if(last.Render.Length==render.Length)for(int i=0;i<render.Length;i++)worst=Math.Max(worst,Vector3.DistanceSquared(last.Render[i],render[i]));
+        if(body!=null&&last.Body!=null&&last.Body.Length==body.Length)for(int i=0;i<body.Length;i+=3)worst=Math.Max(worst,Vector3.DistanceSquared(last.Body[i],body[i]));
+        return MathF.Sqrt(worst);
+    }
+    public void BeginTransition(double length){
+        if(samples.Count==0||!(length>0))return;
+        transitionFrom=samples[^1];transitionStart=transitionFrom.Time;transitionLength=length;
+    }
+    public Pose EvaluateSmooth(double time){
+        var pose=Evaluate(time);
+        if(transitionFrom is not {} from)return pose;
+        double u=(time-transitionStart)/transitionLength;
+        if(u>=1){transitionFrom=null;return pose;}
+        if(u<=0)return pose;
+        if(from.Capsules.Length!=pose.Capsules.Length||from.Nodes.Length!=pose.Nodes.Length||from.Render.Length!=pose.Render.Length){transitionFrom=null;return pose;}
+        float w=(float)Math.Clamp(u,0,1);w=w*w*(3-2*w);
+        return Mix(from,pose,w,time);
+    }
     public void Add(Pose pose){
         if(!double.IsFinite(pose.Time))throw new ArgumentException("Invalid pose timestamp");
         if(samples.Count>0){
@@ -40,6 +68,11 @@ public sealed class GarmentPoseTimeline {
         if(time>=samples[^1].Time){HeldNewest++;return samples[^1];}
         int i=samples.Count-2;while(i>0&&samples[i].Time>time)i--;
         var a=samples[i];var b=samples[i+1];float t=(float)((time-a.Time)/(b.Time-a.Time));
+        Interpolated++;
+        return Mix(a,b,t,time);
+    }
+    // 0.5.70: one pose between two others (capsules turn instead of shortening).
+    public static Pose Mix(Pose a,Pose b,float t,double time){
         var caps=new BodyCapsule[a.Capsules.Length];
         for(int k=0;k<caps.Length;k++){
             var x=a.Capsules[k];var y=b.Capsules[k];
@@ -62,7 +95,6 @@ public sealed class GarmentPoseTimeline {
         static Vector3[] Blend(Vector3[] a,Vector3[] b,float t){
             var result=new Vector3[a.Length];for(int k=0;k<a.Length;k++)result[k]=Vector3.Lerp(a[k],b[k],t);return result;
         }
-        Interpolated++;
         return new(time,Vector3.Lerp(a.Origin,b.Origin,t),Quaternion.Slerp(a.Rotation,b.Rotation,t),
             Quaternion.Slerp(a.Pelvis,b.Pelvis,t),caps,Blend(a.Nodes,b.Nodes,t),Blend(a.Render,b.Render,t),
             Vector3.Lerp(a.PelvisTranslation,b.PelvisTranslation,t),SceneFrame.Blend(a.Scene,b.Scene,t),

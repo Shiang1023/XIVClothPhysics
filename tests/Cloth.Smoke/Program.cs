@@ -1567,3 +1567,15 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(gdLow<.45f||gdCloth.PinnedCount<4&&gdLow>.47f)throw new Exception($"ground: lowest {gdLow}, pinned {gdCloth.PinnedCount}");
     Console.WriteLine("PASS ground plane and segment box test");
 }
+{
+    // 0.5.70: a pose applied at once is blended in over the transition time.
+    var tlA=new GarmentPoseTimeline.Pose(0,Vector3.Zero,Quaternion.Identity,Quaternion.Identity,[],[Vector3.Zero],[Vector3.Zero]);
+    var tlB=tlA with{Time=.016,Nodes=[new Vector3(0,0,.4f)],Render=[new Vector3(0,0,.4f)]};
+    var tl=new GarmentPoseTimeline();tl.Add(tlA);
+    float tlJump=tl.JumpTo(tlB.Render,null);
+    if(MathF.Abs(tlJump-.4f)>1e-5f)throw new Exception("jump size");
+    tl.BeginTransition(.6);tl.Add(tlB);tl.Add(tlB with{Time=.032});tl.Add(tlB with{Time=.6});tl.Add(tlB with{Time=.7});
+    float tlEarly=tl.EvaluateSmooth(.1).Render[0].Z,tlMid=tl.EvaluateSmooth(.3).Render[0].Z,tlEnd=tl.EvaluateSmooth(.65).Render[0].Z;
+    if(!(tlEarly<.05f&&MathF.Abs(tlMid-.2f)<.02f&&MathF.Abs(tlEnd-.4f)<1e-5f&&!tl.InTransition))throw new Exception($"transition {tlEarly} {tlMid} {tlEnd}");
+    Console.WriteLine("PASS pose jump blended over the transition");
+}

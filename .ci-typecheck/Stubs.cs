@@ -5,7 +5,7 @@ namespace Dalamud.Bindings.ImGui {
     public static class ImGui {
         public static bool CollapsingHeader(string s)=>false; public static void TextWrapped(string s){} public static bool Button(string s)=>false;
         public static bool SliderFloat(string s,ref float v,float a,float b,string f)=>false; public static bool Checkbox(string s,ref bool v)=>false;
-        public static void SameLine(){} public static void SetClipboardText(string s){} public static bool InputInt(string s,ref int v)=>false; public static bool IsItemHovered()=>false; public static void SetTooltip(string s){}
+        public static void SameLine(){} public static void SetClipboardText(string s){} public static bool InputInt(string s,ref int v)=>false; public static bool IsItemHovered()=>false; public static void Separator(){} public static void TextUnformatted(string s){} public static void SetTooltip(string s){}
         public static ImDrawListPtr GetBackgroundDrawList(ImGuiViewportPtr v)=>default; public static ImGuiViewportPtr GetMainViewport()=>default;
     }
     public struct ImGuiViewportPtr{}

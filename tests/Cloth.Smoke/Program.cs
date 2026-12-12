@@ -1561,9 +1561,9 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     var gdRot=Quaternion.CreateFromAxisAngle(Vector3.UnitX,1.2f);gd.Update(gdRest.Select(v=>Vector3.Transform(v,gdRot)+new Vector3(1,2,3)).ToArray(),null);
     var gdProbe=Vector3.Transform(new Vector3(.05f,-.2f,0),gdRot)+new Vector3(1,2,3);
     if(!gd.Query(gdProbe,out float gdD,out _)||MathF.Abs(gdD+.02f)>.006f||gd.Query(new Vector3(5,5,5),out _,out _))throw new Exception("sdf box test");
-    var gdCloth=new GarmentXpbd([new(0,.5f,0),new(.1f,.5f,0),new(0,.5f,.1f)],[0,1,2],[true,true,true],0,false){GroundY=.45f};
+    var gdCloth=new GarmentXpbd([new(0,.6f,0),new(.1f,.6f,0),new(0,.5f,.1f),new(.1f,.5f,.1f)],[0,1,2,1,3,2],[true,true,true,true],.2f,false){GroundY=.45f};
     for(int k=0;k<120;k++)gdCloth.Step(1f/120,new ClothSettings{Gravity=9.8f,Stretch=1,Bend=0,Damping=0,Inertia=0,Iterations=4,Gap=.003f,Body=true,Self=false},Vector3.Zero,Quaternion.Identity,[]);
     float gdLow=gdCloth.P.Min(p=>p.Y);
-    if(gdLow<.45f||gdCloth.PinnedCount<3&&gdLow>.47f)throw new Exception($"ground: lowest {gdLow}, pinned {gdCloth.PinnedCount}");
+    if(gdLow<.45f||gdCloth.PinnedCount<4&&gdLow>.47f)throw new Exception($"ground: lowest {gdLow}, pinned {gdCloth.PinnedCount}");
     Console.WriteLine("PASS ground plane and segment box test");
 }

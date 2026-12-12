@@ -211,6 +211,9 @@ public sealed class GarmentXpbd {
     public float SdfFriction {get;set;}
     public bool SdfKeepSides {get;set;}=true;
     public bool SdfFaces {get;set;}=true;
+    public float? GroundY {get;set;}
+    public float GroundFriction {get;set;}=.5f;
+    public int GroundContacts {get;private set;}
     public int BodySurfaceResidual {get;private set;}
     public float BodySurfaceDepth {get;private set;}
     Vector3[] bodyTargets=[];
@@ -540,11 +543,23 @@ public sealed class GarmentXpbd {
             if(meshActive)BodySurfaceContacts+=bodySurface!.Project(P,W,contactNormals,s.Gap,bodyBand,bodyLimit);
             if(Sdf!=null&&s.Body){
                 var tolerance=SdfTolerance!=null&&SdfTolerance.Length==P.Length?SdfTolerance:null;
-                if(SdfFaces)Sdf.ProjectFaces(P,W,surfaceFaces,contactNormals,s.Gap,SdfLimit,tolerance);
+                // 0.5.69: faces every third iteration and on the last one (cost).
+                if(SdfFaces&&(it%3==0||it==s.Iterations-1))Sdf.ProjectFaces(P,W,surfaceFaces,contactNormals,s.Gap,SdfLimit*1.5f,tolerance);
                 SdfContacts+=Sdf.Project(P,W,contactNormals,s.Gap,SdfLimit,tolerance);
             }
         }
         if(Sdf!=null&&s.Body&&SdfFriction>0)Sdf.Friction(P,Prev,W,SdfFriction);
+        // 0.5.69: the ground (the actor's root height). Lying or kneeling on the
+        // floor, a long skirt used to fall straight through it.
+        if(GroundY is float ground){
+            float floor=ground+s.Gap;GroundContacts=0;
+            for(int i=0;i<P.Length;i++){
+                if(W[i]==0||P[i].Y>=floor)continue;
+                P[i].Y=floor;
+                P[i].X=Prev[i].X+(P[i].X-Prev[i].X)*(1-GroundFriction);P[i].Z=Prev[i].Z+(P[i].Z-Prev[i].Z)*(1-GroundFriction);
+                contactNormals[i]+=Vector3.UnitY*1e-4f;GroundContacts++;
+            }
+        }
         if(ccdActive)ccd.Inspect(P);
         if(meshActive)(BodySurfaceResidual,BodySurfaceDepth)=bodySurface!.Residual(P,W,bodyBand);
         if(sideActive)sideContacts.End(P,W,capsules!);

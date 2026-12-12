@@ -1574,7 +1574,7 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     var tl=new GarmentPoseTimeline();tl.Add(tlA);
     float tlJump=tl.JumpTo(tlB.Render,null);
     if(MathF.Abs(tlJump-.4f)>1e-5f)throw new Exception("jump size");
-    tl.BeginTransition(.6);tl.Add(tlB);tl.Add(tlB with{Time=.032});tl.Add(tlB with{Time=.6});tl.Add(tlB with{Time=.7});
+    tl.BeginTransition(.6);for(double tlT=.016;tlT<.75;tlT+=.05)tl.Add(tlB with{Time=tlT});
     float tlEarly=tl.EvaluateSmooth(.1).Render[0].Z,tlMid=tl.EvaluateSmooth(.3).Render[0].Z,tlEnd=tl.EvaluateSmooth(.65).Render[0].Z;
     if(!(tlEarly<.05f&&MathF.Abs(tlMid-.2f)<.02f&&MathF.Abs(tlEnd-.4f)<1e-5f&&!tl.InTransition))throw new Exception($"transition {tlEarly} {tlMid} {tlEnd}");
     Console.WriteLine("PASS pose jump blended over the transition");

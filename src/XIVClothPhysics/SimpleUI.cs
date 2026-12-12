@@ -13,7 +13,7 @@ public sealed partial class Plugin {
     void ApplyCollisionFixDefaults(){
         bodySdfEnabled=true;bodySdfFrictionOn=true;bodySdfFriction=.6f;bodySdfKeepSides=true;bodySdfFaces=true;bodySdfKey=null;
         garmentKeepSides=true;garmentThroughLeg=true;garmentDeepTargets=true;
-        bodyAutoFit=true;bodyAutoFitFor=null;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
+        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
         racialDeform=true;racialInheritParent=true;racialRest=true;racialModelOverride=0;ResetRacialDeform();
         gpuFollowers=true;gpuFollowBuiltFor=null;gpuFacePush=true;gpuPushLatest=true;gpuPushSkinOnly=true;gpuPushBindTolerance=true;
         gpuPushMaxLift=.045f;gpuPushHold=true;gpuPushFreeFacesOnly=true;gpuPushSpread=true;gpuFaceGap=.003f;
@@ -85,6 +85,9 @@ public sealed partial class Plugin {
         Toggle("偵測更深的下沉目標","Notice deeper sunk targets",ref garmentDeepTargets,
             "0.5.57：大腿較粗時，深陷腿內的骨骼目標也能察覺，不再把布料拉進腿裡。",
             "0.5.57: with thick thighs, targets deep inside the leg are noticed and no longer pull the cloth in.");
+        Toggle("地面碰撞","Ground collision",ref garmentGround,
+            "0.5.69：以角色站立點的高度當地面，躺下或跪坐時長裙不會穿過地板。",
+            "0.5.69: the actor's root height is the floor, so a long skirt does not fall through it when lying or kneeling.");
         ImGui.TextUnformatted(T("膠囊","Capsules"));
         if(Toggle("依實際體表自動擬合膠囊","Fit capsules to the actual skin",ref bodyAutoFit,
             "0.5.57：大腿較粗的 Bibo+ 需要。",

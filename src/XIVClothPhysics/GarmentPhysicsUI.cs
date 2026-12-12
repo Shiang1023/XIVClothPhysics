@@ -45,6 +45,7 @@ public sealed partial class Plugin {
     // waist, so the waist pins sit inside it and the skirt is inflated. Cap it
     // to the pinned (skinned) waist; shrink at once, grow back slowly.
     // 0.5.58: keep each particle on its own side of the legs.
+    float garmentRootY;bool garmentGround=true;
     readonly GarmentLegSides garmentLegSides=new();bool garmentKeepSides=true,garmentThroughLeg=true;int garmentSideFlips;float garmentThroughLegCount;
     bool garmentPelvisFit=true,garmentDeepTargets=true,bodyAutoFit=true;object? bodyAutoFitFor;float garmentPelvisCap=float.NaN;string garmentPelvisFitStatus="";
     void CapPelvisToGarment(BodyCapsule[] capsules,Vector3[] local,GarmentXpbd solver){
@@ -251,6 +252,7 @@ public sealed partial class Plugin {
             if(elapsed>.0001&&elapsed<=.05){garmentActorVelocity=(p-garmentLastPlayer)/(float)elapsed;garmentActorVelocityValid=true;}
             garmentLastPlayer=p;
             target=Vector3.Transform(p-garmentReference,Quaternion.CreateFromAxisAngle(Vector3.UnitY,-garmentReferenceYaw));
+            garmentRootY=target.Y;
             targetQ=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.IEEERemainder(r-garmentReferenceYaw,2*MathF.PI));
         }
         if(!BuildGarmentColliders(garmentMotion==1?.30f*MathF.Sin((float)garmentTime*5):0,selectedActor)){
@@ -293,7 +295,10 @@ public sealed partial class Plugin {
             garmentPoseInterrupted=false;garmentAccum=0;garmentMs=0;garmentStatus="Valid pose recovered; solver rebased";
             return;
         }
-        garmentAccum+=Math.Min(elapsed,.05);int steps=Math.Min(6,(int)(garmentAccum/h));
+        // 0.5.69: under load, fewer catch-up substeps (the lost time is dropped)
+        // so a heavy garment cannot spiral the frame rate down.
+        garmentAccum+=Math.Min(elapsed,.05);int steps=Math.Min(garmentMs>12?2:6,(int)(garmentAccum/h));
+        if(garmentMs>12&&garmentAccum>2*h)garmentAccum=Math.Min(garmentAccum,2*h);
         if(steps==0)return;
         var start=garmentOrigin;var startQ=garmentRotation;long tick=Stopwatch.GetTimestamp();
         try{
@@ -322,6 +327,7 @@ public sealed partial class Plugin {
                 var skinLegs=worldCapsules.Length==5?worldCapsules.Skip(1).Select(c=>c with{Radius=c.Radius/legCore}).ToArray():Array.Empty<BodyCapsule>();
                 g.ThroughLegCapsules=garmentThroughLeg&&skinLegs.Length>0?skinLegs:null;
                 g.Sdf=bodySdfEnabled&&bodySdfLive&&stepBody!=null?bodySdf:null;g.SdfTolerance=bodySdfTolerance;g.SdfFriction=bodySdfFrictionOn?bodySdfFriction:0;g.SdfKeepSides=bodySdfKeepSides;g.SdfFaces=bodySdfFaces;
+                g.GroundY=garmentGround&&garmentMotion==2?garmentRootY:null;
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd&&!skinFirst,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;

@@ -16,6 +16,7 @@ public sealed class BodySdf {
         public Vector3 RestCentroid;public float RestSpread;
         public Quaternion R=Quaternion.Identity;public float S=1;public Vector3 T;public bool Valid,Fitted;public float FitError;
         public Quaternion Rp=Quaternion.Identity;public float Sp=1;public Vector3 Tp;public bool HasPrevious;
+        public Vector3 WorldMin,WorldMax;   // 0.5.69: box of the grid in the current pose
     }
     public readonly Segment[] Segments;
     readonly Vector3[] rest;
@@ -245,6 +246,12 @@ public sealed class BodySdf {
             float err=0;
             foreach(int v in s.Vertices){if(valid!=null&&!valid[v])continue;err+=Vector3.DistanceSquared(current[v],S*Vector3.Transform(rest[v],R)+s.T);}
             s.FitError=MathF.Sqrt(err/n);
+            var size=new Vector3(s.Nx-1,s.Ny-1,s.Nz-1)*s.Cell;var lo=new Vector3(float.MaxValue);var hi=new Vector3(float.MinValue);
+            for(int c=0;c<8;c++){
+                var corner=s.Min+new Vector3((c&1)!=0?size.X:0,(c&2)!=0?size.Y:0,(c&4)!=0?size.Z:0);
+                var w=S*Vector3.Transform(corner,R)+s.T;lo=Vector3.Min(lo,w);hi=Vector3.Max(hi,w);
+            }
+            s.WorldMin=lo;s.WorldMax=hi;
         }
     }
     // Union of all segments: the smallest signed distance wins.
@@ -253,6 +260,8 @@ public sealed class BodySdf {
         signed=float.PositiveInfinity;normal=Vector3.Zero;Segment? best=null;Vector3 bestX=default;segment=-1;
         for(int si=0;si<Segments.Length;si++){var s=Segments[si];
             if(!s.Valid)continue;
+            // 0.5.69: cheap box test before the rotation (most samples touch 1-2 segments).
+            if(p.X<s.WorldMin.X||p.Y<s.WorldMin.Y||p.Z<s.WorldMin.Z||p.X>s.WorldMax.X||p.Y>s.WorldMax.Y||p.Z>s.WorldMax.Z)continue;
             var x=Vector3.Transform(p-s.T,Quaternion.Conjugate(s.R))/s.S;
             float d=Sample(s,x,out bool inside);
             if(!inside)continue;d*=s.S;
@@ -317,7 +326,7 @@ public sealed class BodySdf {
     public float CurveRadius {get;set;}=.06f;
     public float MaxSag {get;set;}=.03f;
     public int FaceRescues {get;private set;}
-    public void BeginFaces(Vector3[] p,float[] w,(int A,int B,int C)[] faces,float reach=.08f){
+    public void BeginFaces(Vector3[] p,float[] w,(int A,int B,int C)[] faces,float reach=.06f){
         if(faceMemorySegment.Length!=faces.Length){faceMemorySegment=new int[faces.Length];faceMemoryNormal=new Vector3[faces.Length];faceCandidates=new int[faces.Length];Array.Fill(faceMemorySegment,-1);}
         faceCandidateCount=0;FaceContacts=0;FaceRescues=0;
         for(int f=0;f<faces.Length;f++){

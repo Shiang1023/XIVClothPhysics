@@ -1552,3 +1552,18 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(MathF.Abs(twA+.02f)>.006f||MathF.Abs(twB+.02f)>.006f)throw new Exception($"sdf twin: {twA} {twB}");
     Console.WriteLine("PASS solid skin twin follows its own pose");
 }
+{
+    // 0.5.69: ground plane; segment box test does not change answers.
+    var gdPts=new List<Vector3>();var gdIdx=new List<int>();
+    for(int r=0;r<17;r++)for(int k=0;k<24;k++){float a=k*MathF.Tau/24;gdPts.Add(new(.07f*MathF.Cos(a),-.4f*r/16,.07f*MathF.Sin(a)));}
+    for(int r=0;r<16;r++)for(int k=0;k<24;k++){int a0=r*24+k,a1=r*24+(k+1)%24,b0=a0+24,b1=a1+24;gdIdx.AddRange([a0,b0,a1,a1,b0,b1]);}
+    var gdRest=gdPts.ToArray();var gd=BodySdf.Build(gdRest,gdIdx.ToArray(),new int[gdRest.Length]);
+    var gdRot=Quaternion.CreateFromAxisAngle(Vector3.UnitX,1.2f);gd.Update(gdRest.Select(v=>Vector3.Transform(v,gdRot)+new Vector3(1,2,3)).ToArray(),null);
+    var gdProbe=Vector3.Transform(new Vector3(.05f,-.2f,0),gdRot)+new Vector3(1,2,3);
+    if(!gd.Query(gdProbe,out float gdD,out _)||MathF.Abs(gdD+.02f)>.006f||gd.Query(new Vector3(5,5,5),out _,out _))throw new Exception("sdf box test");
+    var gdCloth=new GarmentXpbd([new(0,.5f,0),new(.1f,.5f,0),new(0,.5f,.1f)],[0,1,2],[true,true,true],0,false){GroundY=.45f};
+    for(int k=0;k<120;k++)gdCloth.Step(1f/120,new ClothSettings{Gravity=9.8f,Stretch=1,Bend=0,Damping=0,Inertia=0,Iterations=4,Gap=.003f,Body=true,Self=false},Vector3.Zero,Quaternion.Identity,[]);
+    float gdLow=gdCloth.P.Min(p=>p.Y);
+    if(gdLow<.45f||gdCloth.PinnedCount<3&&gdLow>.47f)throw new Exception($"ground: lowest {gdLow}, pinned {gdCloth.PinnedCount}");
+    Console.WriteLine("PASS ground plane and segment box test");
+}

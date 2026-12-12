@@ -288,11 +288,11 @@ public sealed partial class Plugin {
         }
     }
     string GpuDiagnostics()=>string.Join("\n",new[]{
-        "XIV Cloth Physics 0.5.68",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
+        "XIV Cloth Physics 0.5.69",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
         "racial: "+racialStatus+$" | inherit parent {racialInheritParent}",
         $"swap: {(gpuSwap is {} s?$"LOD{s.Lod} {s.ByteWidth} bytes, {s.Slots.Length} slots, {s.Uploads} uploads":"none")}",
         $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} skin-only {gpuPushSkinOnly} latest {gpuPushLatest} bind-tol {gpuPushBindTolerance} maxlift {gpuPushMaxLift*100:F1}cm hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} spread {gpuPushSpread} gap {gpuFaceGap*1000:F0}mm",
-        garmentPelvisFitStatus,bodyFitStatus,BodySdfLiveStatus(),$"deep targets {garmentDeepTargets} autofit {bodyAutoFit} keep sides {garmentKeepSides} flips {garmentSideFlips} through-leg {garmentThroughLeg} held {garmentThroughLegCount:F0} untrap-held {garment?.UntrapHeldBack} guide-aware {garmentGuide.ContactAware} untrap {bodyUntrap} body-surface {bodySurface?.ActiveFaces} band {bodyBand*1000:F0}mm core x{bodyCoreScale:F2} residual {garment?.BodySurfaceResidual} ({garment?.BodySurfaceDepth*1000:F1}mm)",gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
+        garmentPelvisFitStatus,bodyFitStatus,BodySdfLiveStatus(),$"deep targets {garmentDeepTargets} autofit {bodyAutoFit} ground {garmentGround} ({garment?.GroundContacts}) solver {garmentMs:F1}ms faces {garment?.SurfaceFaceCount} verts {garment?.P.Length} keep sides {garmentKeepSides} flips {garmentSideFlips} through-leg {garmentThroughLeg} held {garmentThroughLegCount:F0} untrap-held {garment?.UntrapHeldBack} guide-aware {garmentGuide.ContactAware} untrap {bodyUntrap} body-surface {bodySurface?.ActiveFaces} band {bodyBand*1000:F0}mm core x{bodyCoreScale:F2} residual {garment?.BodySurfaceResidual} ({garment?.BodySurfaceDepth*1000:F1}mm)",gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
     void DrawGpuVertexControls(LiftMesh mesh){
         if(!ImGui.CollapsingHeader(T("P3：直接改寫頂點（分步工具）","P3: vertex rewrite (step tools)")))return;
         EnsureGpuDraw();

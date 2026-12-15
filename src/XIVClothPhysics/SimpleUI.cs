@@ -13,7 +13,7 @@ public sealed partial class Plugin {
     void ApplyCollisionFixDefaults(){
         bodySdfEnabled=true;bodySdfFrictionOn=true;bodySdfFriction=.6f;bodySdfKeepSides=true;bodySdfFaces=true;bodySdfKey=null;
         garmentKeepSides=true;garmentThroughLeg=true;garmentDeepTargets=true;
-        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;bodyAutoLegsEnabled=true;autoHangingParts=true;garmentSmoothJumps=true;garmentJumpSeconds=.6f;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
+        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;bodyAutoLegsEnabled=true;bodyLegGarments=true;autoHangingParts=true;garmentSmoothJumps=true;garmentJumpSeconds=.6f;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
         racialDeform=true;racialInheritParent=true;racialRest=true;racialModelOverride=0;ResetRacialDeform();
         gpuFollowers=true;gpuFollowBuiltFor=null;gpuFacePush=true;gpuPushLatest=true;gpuPushSkinOnly=true;gpuPushBindTolerance=true;
         gpuPushMaxLift=.045f;gpuPushHold=true;gpuPushFreeFacesOnly=true;gpuPushSpread=true;gpuFaceGap=.003f;
@@ -94,9 +94,12 @@ public sealed partial class Plugin {
             Tip("越長越不容易穿模，但套用姿勢後要等越久才定型。","Longer is safer but the cloth takes longer to settle after a pose change.");
             ImGui.TextWrapped(T($"已平滑過渡：{garmentJumpCount} 次（上次跳變 {garmentLastJump*100:F0} cm）{(garmentTimeline.InTransition?"｜過渡中":"")}",$"Smoothed: {garmentJumpCount} times (last jump {garmentLastJump*100:F0} cm){(garmentTimeline.InTransition?" | in transition":"")}"));
         }
-        if(Toggle("上衣自動加入腿部皮膚","Tops: add the worn legs' skin automatically",ref bodyAutoLegsEnabled,
-            "0.5.71：上衣模型裡沒有大腿；啟動物理時自動讀取角色身上穿的下身模型，把它的皮膚加入身體碰撞。",
-            "0.5.71: a top model has no thighs; when the physics starts, the legs model the actor wears is read and its skin added to the body collision."))RequestAutoLegs();
+        if(Toggle("自動加入身上的下身與鞋子做腿部碰撞","Add the worn legs and feet models to the leg collision",ref bodyAutoLegsEnabled,
+            "0.5.71／0.5.74：上衣模型裡沒有大腿；啟動物理時自動讀取角色身上穿的下身（裙子本身除外）與鞋子模型，把皮膚加入身體碰撞。",
+            "0.5.71/0.5.74: a top model has no thighs; when the physics starts, the legs (unless it is the skirt itself) and feet models the actor wears are read and their skin added to the body collision."))RequestAutoLegs();
+        if(Toggle("絲襪、褲襪、靴子也算腿部碰撞","Stockings, tights and boots count as legs",ref bodyLegGarments,
+            "0.5.74：下身與鞋子模型裡主要綁在腿部骨骼的部分（過膝襪、吊帶襪、褲襪、長靴）也加入碰撞，不只皮膚。",
+            "0.5.74: the parts of the legs and feet models moved mainly by the leg bones (over-knee socks, garter stockings, tights, boots) join the collision, not only skin."))RequestAutoLegs();
         if(Toggle("上衣沒有裙骨的長下擺也模擬","Tops: simulate long hems without skirt bones",ref autoHangingParts,
             "0.5.73：衣擺、燕尾等只綁在腰部骨骼、垂到腰下很遠的部分，原本遊戲會整片跟著骨盆硬轉，坐下或跨步時會穿進腿裡。開啟後這些部分也交給物理（上端固定），重新載入衣物後生效。",
             "0.5.73: coat tails and hems bound only to the pelvis, hanging well below the waist, are moved rigidly by the game and cut into the legs when sitting or striding. When on they are simulated too (top edge pinned); applies when the garment is reloaded."))AutoSegmentLoaded();

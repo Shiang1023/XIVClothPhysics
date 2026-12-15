@@ -225,6 +225,7 @@ public sealed class GarmentXpbd {
     public int BendCount=>bend.Count;
     public int PinnedCount=>W.Count(w=>w==0);
     public int OrphanComponents {get;}
+    public int Components {get;private set;}
     public float MaxDisplacement {get;private set;}
     public float MaxStretchRatio {get;private set;}
     static bool Finite(Vector3 p)=>float.IsFinite(p.X)&&float.IsFinite(p.Y)&&float.IsFinite(p.Z);
@@ -267,7 +268,7 @@ public sealed class GarmentXpbd {
         for(int i=0;i<W.Length;i++)if(!used[i])W[i]=0;
         var anchored=new HashSet<int>();for(int i=0;i<W.Length;i++)if(used[i]&&W[i]==0)anchored.Add(Find(i));
         var orphan=new HashSet<int>();for(int i=0;i<W.Length;i++)if(used[i]&&W[i]>0&&!anchored.Contains(Find(i))){orphan.Add(Find(i));W[i]=0;}
-        OrphanComponents=orphan.Count;
+        OrphanComponents=orphan.Count;Components=Enumerable.Range(0,W.Length).Where(i=>used[i]).Select(Find).Distinct().Count();
         reliefEligible=new bool[W.Length];
         // Only the lower half of the original height-based anchor band, and
         // only explicitly allowed, referenced cloth. Mask boundaries, unused

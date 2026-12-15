@@ -35,8 +35,8 @@ public static class GarmentLegProxy {
         var lengths=new[]{Vector3.Distance(leftHip,leftKnee),Vector3.Distance(rightHip,rightKnee),Vector3.Distance(leftKnee,leftAnkle),Vector3.Distance(rightKnee,rightAnkle)};
         if(lengths.Any(length=>length<.1f||length>.85f))
             throw new ArgumentException($"Leg bone length outside preview range: L thigh {lengths[0]:F3}, R thigh {lengths[1]:F3}, L calf {lengths[2]:F3}, R calf {lengths[3]:F3} m");
-        var center=(leftHip+rightHip)*.5f;var top=new Vector3((garmentLo.X+garmentHi.X)*.5f,garmentHi.Y,(garmentLo.Z+garmentHi.Z)*.5f);
-        if(Vector3.Distance(center,top)>.4f)throw new ArgumentException("Bone and garment coordinates do not align");
+        var center=(leftHip+rightHip)*.5f;
+        if(GarmentPoseAlignment.BoxDistance(center,garmentLo,garmentHi)>.4f)throw new ArgumentException("Bone and garment coordinates do not align");
         var delta=new Vector3(0,offset,0);
         return [new(leftHip+delta,rightHip+delta,pelvis),new(leftHip+delta,leftKnee+delta,thigh),new(rightHip+delta,rightKnee+delta,thigh),
             new(leftKnee+delta,leftAnkle+delta,calf),new(rightKnee+delta,rightAnkle+delta,calf)];

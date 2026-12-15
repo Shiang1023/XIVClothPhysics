@@ -14,13 +14,18 @@ public sealed class GarmentPoseAlignment {
     public Vector3? ReferenceHip {get;private set;}
     public Vector3 Delta {get;private set;}
     public float RawDistance {get;private set;}
+    // 0.5.72: a top reaches from the neck down past the hips, so its top centre
+    // is ~0.6 m from the hip joints. Check the hip against the garment's box
+    // instead of its top centre: skirts behave as before (hip at the box top),
+    // tops and coats pass, an unrelated frame is still far outside.
+    public static float BoxDistance(Vector3 p,Vector3 lo,Vector3 hi)=>Vector3.Distance(p,Vector3.Clamp(p,Vector3.Min(lo,hi),Vector3.Max(lo,hi)));
     public void Clear(){ReferenceHip=null;ReferenceRotation=null;Delta=Vector3.Zero;RawDistance=0;AttemptedDelta=0;Frame=new(Vector3.Zero,Quaternion.Identity);}
     public Vector3 Measure(Vector3 hip,Vector3 lo,Vector3 hi){
         var top=new Vector3((lo.X+hi.X)*.5f,hi.Y,(lo.Z+hi.Z)*.5f);
         if(!float.IsFinite(hip.LengthSquared())||!float.IsFinite(top.LengthSquared()))throw new ArgumentException("Invalid hip or garment coordinates");
         RawDistance=Vector3.Distance(hip,top);
         if(ReferenceHip is not Vector3 reference){
-            if(RawDistance>.4f)throw new ArgumentException($"Stand still to calibrate: hip/top distance {RawDistance:F3} m");
+            if(BoxDistance(hip,lo,hi)>.4f)throw new ArgumentException($"Stand still to calibrate: hip is {BoxDistance(hip,lo,hi):F3} m outside the garment (hip/top {RawDistance:F3} m)");
             return Vector3.Zero;
         }
         var delta=hip-reference;
@@ -38,7 +43,7 @@ public sealed class GarmentPoseAlignment {
         RawDistance=Vector3.Distance(hip,top);
         if(ReferenceHip is not Vector3 reference||ReferenceRotation is not Quaternion refRotation){
             AttemptedDelta=0;
-            if(RawDistance>.4f)throw new ArgumentException($"Stand still to calibrate: hip/top distance {RawDistance:F3} m");
+            if(BoxDistance(hip,lo,hi)>.4f)throw new ArgumentException($"Stand still to calibrate: hip is {BoxDistance(hip,lo,hi):F3} m outside the garment (hip/top {RawDistance:F3} m)");
             return new(Vector3.Zero,Quaternion.Identity);
         }
         AttemptedDelta=Vector3.Distance(hip,reference);

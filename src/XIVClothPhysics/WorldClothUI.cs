@@ -29,7 +29,7 @@ public sealed partial class Plugin {
             if(worldClothProjection[vertex]==0){
                 int node=solver.VertexToNode[vertex];
                 var local=pose.Render[vertex];
-                if(!solver.IsPinned(vertex))local+=solver.LocalVertex(vertex)-pose.Nodes[node];
+                if(!solver.IsPinned(vertex))local=mesh.AutoLegDriven.Length==mesh.Points.Length&&mesh.AutoLegDriven[vertex]?solver.LocalVertex(vertex):local+solver.LocalVertex(vertex)-pose.Nodes[node];
                 var world=Vector3.Transform(local,toWorld);
                 bool visible=float.IsFinite(world.LengthSquared())&&gameGui.WorldToScreen(world,out worldClothScreen[vertex]);
                 worldClothProjection[vertex]=(byte)(visible?1:2);

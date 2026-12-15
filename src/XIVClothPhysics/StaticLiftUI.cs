@@ -19,7 +19,7 @@ public sealed partial class Plugin {
         public string[] SkinPalette=[];
         public GarmentSkinning.Influence[][] SkinWeights=[];
         public string SkinStatus="Not supported for this mesh";
-        public bool[] AutoBody=[];public bool[] AutoHanging=[];
+        public bool[] AutoBody=[];public bool[] AutoHanging=[];public bool[] AutoLegDriven=[];
         public string AutoStatus="";
         public bool CanSelect=>Role is MeshRole.EquipmentCandidate or MeshRole.Cloth || (Role==MeshRole.Unknown&&AllowUnknown);
         public int SelectedFaceCount=>SelectedFaces.Count(x=>x);

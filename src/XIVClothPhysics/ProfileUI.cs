@@ -81,7 +81,7 @@ public sealed partial class Plugin {
                 m.AutoStatus+=T("｜主要權重骨骼：","| main weighted bones: ")+string.Join(", ",top.Select(x=>$"{x.Name} {x.Sum/m.SkinWeights.Length*100:F0}%"));
             }
             if(!r.HasSkirtBones||r.ClothFaces==0)return 0;
-            m.SelectedFaces=r.Cloth;m.AutoBody=r.Body;m.AutoHanging=r.Hanging??[];
+            m.SelectedFaces=r.Cloth;m.AutoBody=r.Body;m.AutoHanging=r.Hanging??[];m.AutoLegDriven=r.LegDriven??[];
             if(m.Role==MeshRole.Unknown)m.Role=MeshRole.Cloth;   // custom mod material names
             return r.ClothFaces;
         }catch(Exception ex){m.AutoStatus="Auto split failed: "+ex.Message;return 0;}

@@ -1640,3 +1640,28 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(GarmentFeel.Inversion(Quaternion.CreateFromAxisAngle(Vector3.UnitZ,-MathF.PI/2),Vector3.UnitX)>1e-4f||GarmentFeel.Inversion(Quaternion.Identity,-Vector3.UnitY)<.99f)throw new Exception("inversion up axis");
     Console.WriteLine($"PASS tilted gravity and floor (moved {tcMoved}, max x {tcFloor:F3})");
 }
+{
+    // 0.5.76: a coat ring bound to both thighs is a leg-driven drape; a legging tube is not.
+    var dp=new[]{"j_sebo_c","j_kosi","j_asi_a_l","j_asi_a_r"};
+    var pts=new List<Vector3>();var ws=new List<GarmentSkinning.Influence[]>();var idx=new List<int>();
+    void Tube(Vector3 c,float radius,float[] ys,Func<float,float,GarmentSkinning.Influence[]> w){
+        int start=pts.Count;const int around=12;
+        foreach(var y in ys)for(int i=0;i<around;i++){float a=2*MathF.PI*i/around;var p=c+new Vector3(radius*MathF.Cos(a),y,radius*MathF.Sin(a));pts.Add(p);ws.Add(w(p.X,y));}
+        for(int j=0;j+1<ys.Length;j++)for(int i=0;i<around;i++){int a=start+j*around+i,b=start+j*around+(i+1)%around;idx.AddRange([a,b,a+around,b,b+around,a+around]);}
+    }
+    // Torso and coat: chest above, waist, then a ring below bound to the thighs by side.
+    Tube(Vector3.Zero,.18f,[1.40f,1.30f,1.20f,1.10f,1.02f,.95f,.85f,.75f,.65f,.55f],(x,y)=>
+        y>=1.2f?[new(0,1f)]:y>=1.1f?[new(0,.5f),new(1,.5f)]:y>=.95f?[new(1,1f)]:x<0?[new(1,.3f),new(2,.7f)]:[new(1,.3f),new(3,.7f)]);
+    int coatVerts=pts.Count;
+    // A legging around the left leg only.
+    Tube(new Vector3(-.09f,0,0),.06f,[.85f,.70f,.55f,.40f],(x,y)=>[new(2,1f)]);
+    var r=GarmentSegmentation.Classify(pts.ToArray(),idx.ToArray(),ws.ToArray(),dp);
+    if(r.LegDriven==null)throw new Exception("leg-driven drape not found: "+r.Summary);
+    bool ringOk=Enumerable.Range(0,coatVerts).Where(i=>pts[i].Y<.9f).All(i=>r.LegDriven[i]);
+    bool leggingOk=Enumerable.Range(coatVerts,pts.Count-coatVerts).All(i=>!r.LegDriven[i]&&!r.Hanging![i]);
+    if(!ringOk||!leggingOk)throw new Exception($"drape ring {ringOk} legging {leggingOk}: {r.Summary}");
+    var rw=GarmentSegmentation.RebindToPelvis(ws.ToArray(),dp,r.LegDriven,out var rp);
+    int low=Enumerable.Range(0,coatVerts).First(i=>pts[i].Y<.6f);
+    if(rp.Length!=dp.Length||rw[low].Length!=1||rw[low][0].Bone!=1||MathF.Abs(rw[low][0].Weight-1)>1e-5f||rw[coatVerts]!=ws[coatVerts])throw new Exception("rebind to pelvis");
+    Console.WriteLine($"PASS leg-driven coat drape: {r.Summary}");
+}

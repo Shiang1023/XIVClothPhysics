@@ -45,6 +45,8 @@ public sealed partial class Plugin {
     // waist, so the waist pins sit inside it and the skirt is inflated. Cap it
     // to the pinned (skinned) waist; shrink at once, grow back slowly.
     // 0.5.58: keep each particle on its own side of the legs.
+    // 0.5.76: leg-driven drape targets follow the pelvis (see RebindToPelvis).
+    bool garmentLegDrapeTargets=true;object? garmentRebindFor;GarmentSkinning.Influence[][] garmentRebindWeights=[];string[] garmentRebindPalette=[];
     float garmentRootY;bool garmentGround=true;
     // 0.5.75: real gravity / floor in solver space when the model is rotated
     // (Brio model transform): model->world is the skeleton transform, model->
@@ -161,7 +163,15 @@ public sealed partial class Plugin {
                     RefreshRacialDeform();
                     var skinned=GarmentSkinning.Skin(mesh.Points,mesh.SkinWeights,mesh.SkinPalette,garmentBoneProbe.SkinReference,SkinCurrentForTargets(),garmentDeform);
                     var local=skinned.Select(frame.Unpose).ToArray();
-                    var merged=GarmentSkinning.MergeParticles(local,garment.VertexToNode,garment.P.Length,out float seam);
+                    var targetLocal=local;
+                    if(garmentLegDrapeTargets&&mesh.AutoLegDriven.Length==mesh.Points.Length){
+                        if(!ReferenceEquals(garmentRebindFor,mesh)){
+                            garmentRebindFor=mesh;garmentRebindWeights=GarmentSegmentation.RebindToPelvis(mesh.SkinWeights,mesh.SkinPalette,mesh.AutoLegDriven,out garmentRebindPalette);
+                        }
+                        var rebound=GarmentSkinning.Skin(mesh.Points,garmentRebindWeights,garmentRebindPalette,garmentBoneProbe.SkinReference,SkinCurrentForTargets(),garmentDeform);
+                        targetLocal=rebound.Select(frame.Unpose).ToArray();
+                    }
+                    var merged=GarmentSkinning.MergeParticles(targetLocal,garment.VertexToNode,garment.P.Length,out float seam);
                     float max=local.Select((v,i)=>Vector3.Distance(v,mesh.Points[i])).Max();
                     garmentSkinRender=local;
                     garmentSkinStatus=$"LBS candidate: {local.Length}/{mesh.Points.Length} vertices | max vs rigid {max*1000:F1} mm | welded seam spread {seam*1000:F1} mm";

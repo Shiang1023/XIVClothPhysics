@@ -216,6 +216,7 @@ public sealed partial class Plugin {
             garmentLo=current.Points[0];garmentHi=garmentLo;foreach(var v in current.Points){garmentLo=Vector3.Min(garmentLo,v);garmentHi=Vector3.Max(garmentHi,v);}
             garmentSource=current;garmentFaces=(bool[])current.SelectedFaces.Clone();
             PrepareBodySurface(current);
+            RequestAutoLegs();
             RestartGarment();garmentRun=true;garmentStatus="Running indexed garment XPBD preview";RememberEquipment();
             SaveProfile(current);
         }catch(Exception ex){garmentStatus="Initialization failed: "+ex.Message;}

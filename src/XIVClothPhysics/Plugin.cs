@@ -72,6 +72,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         try {
             if(c2Requested)SampleC2();
             if(wornDetectRequested)DetectWornGarment();
+            ProcessAutoLegs();
             var player=objects.LocalPlayer;
             if(!probeEnabled||!client.IsLoggedIn||player==null)bones.Clear();
             else if(now>=nextProbe){nextProbe=now+.1; bones.Sample(player.Address);}
@@ -104,7 +105,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(!cloth.IsFinite()){Reset();run=false;status="Solver reset: non-finite result";}
         }catch(Exception ex){run=false;haveSample=false;probeEnabled=false;bones.Clear();status="Paused: "+ex.GetType().Name+": "+ex.Message;}
     }
-    void Draw(){if(!open||HiddenByGame)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.70 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
+    void Draw(){if(!open||HiddenByGame)return;ImGui.SetNextWindowSize(new Vector2(650,780),ImGuiCond.FirstUseEver);bool draw=ImGui.Begin("XIV Cloth Physics 0.5.71 - Preview###XIVClothPhysics",ref open);try{if(!draw)return;
         ImGui.Checkbox(T("開發者模式（完整參數與診斷）","Developer mode (all settings and diagnostics)"),ref developerMode);
         ImGui.SameLine();ImGui.Checkbox("English UI",ref english);
         bool showGpose=config.ShowDuringGpose;

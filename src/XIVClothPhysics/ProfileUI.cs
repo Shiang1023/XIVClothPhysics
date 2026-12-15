@@ -39,7 +39,7 @@ public sealed partial class Plugin {
     GarmentProfile? pendingProfile;
     string profileStatus="";
     double profileSaveAt=-1;
-    float splitThreshold=.2f,splitLegThreshold=.05f;
+    float splitThreshold=.2f,splitLegThreshold=.05f;bool autoHangingParts=true;
 
     // After a model loads: split every non-skin mesh by skirt-bone weights,
     // preselect the cloth, pick the mesh with the most cloth, then restore a
@@ -55,6 +55,12 @@ public sealed partial class Plugin {
             var mesh=liftLods.ElementAtOrDefault(profile.Lod)?.Meshes.FirstOrDefault(m=>m.MeshId==profile.MeshId);
             var faces=mesh==null?null:GarmentProfile.Unpack(profile.Faces,mesh.Indices.Length/3);
             if(mesh!=null&&faces!=null&&faces.Any(x=>x)){
+                // 0.5.73: hanging hem parts found by the newer split join a selection saved before it.
+                if(mesh.AutoHanging.Length==mesh.Points.Length&&mesh.SelectedFaces.Length==faces.Length)
+                    for(int f=0;f<faces.Length;f++){
+                        int a=mesh.Indices[3*f],b=mesh.Indices[3*f+1],c=mesh.Indices[3*f+2];
+                        if(mesh.SelectedFaces[f]&&(mesh.AutoHanging[a]||mesh.AutoHanging[b]||mesh.AutoHanging[c]))faces[f]=true;
+                    }
                 mesh.SelectedFaces=faces;if(mesh.Role==MeshRole.Unknown)mesh.Role=MeshRole.Cloth;
                 liftLod=profile.Lod;liftMesh=profile.MeshId;pendingProfile=profile;
                 profileStatus=T("已找到這件衣物的已存設定，啟動物理時會自動套用。","Saved settings found for this garment; they apply when physics starts.");
@@ -67,7 +73,7 @@ public sealed partial class Plugin {
             return 0;
         }
         try{
-            var r=GarmentSegmentation.Classify(m.Points,m.Indices,m.SkinWeights,m.SkinPalette,splitThreshold,splitLegThreshold);
+            var r=GarmentSegmentation.Classify(m.Points,m.Indices,m.SkinWeights,m.SkinPalette,splitThreshold,splitLegThreshold,autoHangingParts);
             m.AutoStatus=r.Summary;
             if(!r.HasSkirtBones){
                 var top=m.SkinWeights.SelectMany(w=>w).GroupBy(x=>x.Bone).Select(g=>(Name:m.SkinPalette[g.Key],Sum:g.Sum(x=>x.Weight))).OrderByDescending(x=>x.Sum).Take(4).ToArray();
@@ -75,7 +81,7 @@ public sealed partial class Plugin {
                 m.AutoStatus+=T("｜主要權重骨骼：","| main weighted bones: ")+string.Join(", ",top.Select(x=>$"{x.Name} {x.Sum/m.SkinWeights.Length*100:F0}%"));
             }
             if(!r.HasSkirtBones||r.ClothFaces==0)return 0;
-            m.SelectedFaces=r.Cloth;m.AutoBody=r.Body;
+            m.SelectedFaces=r.Cloth;m.AutoBody=r.Body;m.AutoHanging=r.Hanging??[];
             if(m.Role==MeshRole.Unknown)m.Role=MeshRole.Cloth;   // custom mod material names
             return r.ClothFaces;
         }catch(Exception ex){m.AutoStatus="Auto split failed: "+ex.Message;return 0;}

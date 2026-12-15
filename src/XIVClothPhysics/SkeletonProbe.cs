@@ -60,6 +60,62 @@ internal sealed unsafe partial class SkeletonProbe {
         for(int i=0;i<4;i++){nint p=(nint)partial.GetHavokPose(i);if(p!=0)result.Add(p);}
         return result.ToArray();
     }
+    // 0.5.73: bones that only exist in the other partial skeletons (an outfit's
+    // own extra skeleton such as j_ex_top_*, hair, face) are appended. A bone
+    // that repeats a name already present (the partial's attachment bone) is
+    // mapped onto the existing one, so its children hang off the base skeleton.
+    // Partial model poses share the character's model space.
+    string AppendPartials(Skeleton skeleton,int p,bool local,ref Bone[] output){
+        int partialCount=skeleton.PartialSkeletonCount;
+        if(partialCount<2||!ArrayRead<PartialSkeleton>((nint)skeleton.PartialSkeletons,partialCount,out var partials))return "";
+        var bones=new List<Bone>(output);var names=new Dictionary<string,int>(StringComparer.Ordinal);
+        for(int i=0;i<output.Length;i++)names.TryAdd(output[i].Name,i);
+        bool skin=SkinReference.Length==output.Length&&SkinCurrent.Length==output.Length;
+        var refs=skin?new List<GarmentSkinning.BonePose>(SkinReference):null;var cur=skin?new List<GarmentSkinning.BonePose>(SkinCurrent):null;
+        int added=0,used=0;
+        for(int s=1;s<partials.Length;s++){
+            nint address=(nint)partials[s].GetHavokPose(p);if(address==0)address=(nint)partials[s].GetHavokPose(0);
+            if(address==0||!Read<hkaPose>(address,out var pose)||pose.Skeleton==null)continue;
+            if(local?pose.LocalInSync==0:pose.ModelInSync==0)continue;
+            var buffer=local?pose.LocalPose:pose.ModelPose;
+            if(!Read<hkaSkeleton>((nint)pose.Skeleton,out var rig))continue;
+            int count=rig.Bones.Length;
+            if(count<1||count>512||rig.ParentIndices.Length!=count||buffer.Length!=count||bones.Count+count>1024)continue;
+            if(!ArrayRead<hkaBone>((nint)rig.Bones.Data,count,out var rigNames)||!ArrayRead<short>((nint)rig.ParentIndices.Data,count,out var parents)||
+               !ArrayRead<hkQsTransformf>((nint)buffer.Data,count,out var transforms))continue;
+            hkQsTransformf[] reference=[];
+            if(skin&&(rig.ReferencePose.Length!=count||!ArrayRead<hkQsTransformf>((nint)rig.ReferencePose.Data,count,out reference)))continue;
+            var partNames=new string[count];bool ok=true;
+            for(int i=0;i<count&&ok;i++){
+                var nameAddress=(nint)((nuint)rigNames[i].Name.StringAndFlag & ~(nuint)1);
+                ok=NameRead(nameAddress,out partNames[i])&&parents[i]>=-1&&parents[i]<count&&parents[i]!=i;
+                var t=transforms[i];var q=new Quaternion(t.Rotation.X,t.Rotation.Y,t.Rotation.Z,t.Rotation.W);
+                ok&=Finite(new(t.Translation.X,t.Translation.Y,t.Translation.Z))&&q.LengthSquared() is >.25f and <4f;
+                if(skin&&ok){var r=reference[i];var rq=new Quaternion(r.Rotation.X,r.Rotation.Y,r.Rotation.Z,r.Rotation.W);ok=rq.LengthSquared() is >.25f and <4f;}
+            }
+            if(!ok)continue;
+            var map=new int[count];int next=bones.Count;var fresh=new bool[count];
+            for(int i=0;i<count;i++){if(names.TryGetValue(partNames[i],out int e))map[i]=e;else{map[i]=next++;fresh[i]=true;}}
+            if(!fresh.Any(x=>x))continue;
+            used++;
+            for(int i=0;i<count;i++){
+                if(!fresh[i])continue;
+                int parent=parents[i]<0?-1:map[parents[i]];
+                var t=transforms[i];var pos=new Vector3(t.Translation.X,t.Translation.Y,t.Translation.Z);
+                var rot=Quaternion.Normalize(new Quaternion(t.Rotation.X,t.Rotation.Y,t.Rotation.Z,t.Rotation.W));
+                bones.Add(new(partNames[i],parent,pos,rot));names[partNames[i]]=map[i];added++;
+                if(skin){
+                    var r=reference[i];
+                    refs!.Add(new(partNames[i],parent,new(r.Translation.X,r.Translation.Y,r.Translation.Z),Quaternion.Normalize(new Quaternion(r.Rotation.X,r.Rotation.Y,r.Rotation.Z,r.Rotation.W)),new(r.Scale.X,r.Scale.Y,r.Scale.Z)));
+                    cur!.Add(new(partNames[i],parent,pos,rot,new(t.Scale.X,t.Scale.Y,t.Scale.Z)));
+                }
+            }
+        }
+        if(added==0)return "";
+        output=bones.ToArray();
+        if(skin){SkinReference=refs!.ToArray();SkinCurrent=cur!.ToArray();}
+        return $" | +{added} bones from {used} partial skeleton(s)";
+    }
     public void Sample(nint player,nint expectedPose=0,bool allowLocal=false,bool includeSkin=false){
         var start=Stopwatch.GetTimestamp();Clear("No synchronized base pose");
         try{
@@ -122,11 +178,12 @@ internal sealed unsafe partial class SkeletonProbe {
                         SkinReference=refs;SkinCurrent=current;SkinStatus="Reference-local and current-model transforms sampled";
                     }catch(Exception ex){SkinReference=[];SkinCurrent=[];SkinStatus=ex.Message;}
                 }
+                string partialNote=AppendPartials(skeleton,p,local,ref output);
                 var root=skeleton.Transform;
                 var scene=new GarmentPoseTimeline.SceneFrame(new(root.Position.X,root.Position.Y,root.Position.Z),
                     new(root.Rotation.X,root.Rotation.Y,root.Rotation.Z,root.Rotation.W),new(root.Scale.X,root.Scale.Y,root.Scale.Z));
                 Scene=scene.Valid?scene:null;
-                Items=output;PoseIndex=p;Space=local?"Local":"Model";Status=$"Synchronized base {Space} snapshot (model={pose.ModelInSync}, local={pose.LocalInSync})";return;
+                Items=output;PoseIndex=p;Space=local?"Local":"Model";Status=$"Synchronized base {Space} snapshot (model={pose.ModelInSync}, local={pose.LocalInSync}){partialNote}";return;
             }
             Status=failures.Count==0?"Expected pose not in current base partial":string.Join(" | ",failures);
         }catch(Exception ex){Clear("Probe skipped: "+ex.GetType().Name);}

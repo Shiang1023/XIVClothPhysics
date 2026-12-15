@@ -98,7 +98,7 @@ public sealed partial class Plugin {
         // Same mesh: vertices no face uses (shape-key copies are stored this way).
         var referenced=new bool[sim.Points.Length];foreach(int i in sim.Indices)referenced[i]=true;
         var selfEligible=new bool[sim.Points.Length];int selfCount=0;
-        for(int v=0;v<referenced.Length;v++)if(!referenced[v]&&GpuSkirtWeight(sim,v)>=.1f){selfEligible[v]=true;selfCount++;}
+        for(int v=0;v<referenced.Length;v++)if(!referenced[v]&&(GpuSkirtWeight(sim,v)>=.1f||sim.AutoHanging.Length==sim.Points.Length&&sim.AutoHanging[v])){selfEligible[v]=true;selfCount++;}
         gpuSelfFollow=GpuVertexPatch.BuildFollowers(sim.Points,sim.Points,selfEligible,sourceMask:referenced);
         int self=gpuSelfFollow.Count(x=>x!=null),far=selfCount-self;
         var groups=new List<GpuFollowGroup>();var parts=new List<string>();
@@ -288,11 +288,11 @@ public sealed partial class Plugin {
         }
     }
     string GpuDiagnostics()=>string.Join("\n",new[]{
-        "XIV Cloth Physics 0.5.72",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
+        "XIV Cloth Physics 0.5.73",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
         "racial: "+racialStatus+$" | inherit parent {racialInheritParent}",
         $"swap: {(gpuSwap is {} s?$"LOD{s.Lod} {s.ByteWidth} bytes, {s.Slots.Length} slots, {s.Uploads} uploads":"none")}",
         $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} skin-only {gpuPushSkinOnly} latest {gpuPushLatest} bind-tol {gpuPushBindTolerance} maxlift {gpuPushMaxLift*100:F1}cm hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} spread {gpuPushSpread} gap {gpuFaceGap*1000:F0}mm",
-        $"slot {meshSlot} | {autoLegsStatus}","collision: "+garmentCollisionStatus,bodySourceStatus,garmentPelvisFitStatus,bodyFitStatus,BodySdfLiveStatus(),$"deep targets {garmentDeepTargets} autofit {bodyAutoFit} ground {garmentGround} ({garment?.GroundContacts}) smooth {garmentSmoothJumps} {garmentJumpSeconds:F1}s jumps {garmentJumpCount} last {garmentLastJump*100:F0}cm solver {garmentMs:F1}ms faces {garment?.SurfaceFaceCount} verts {garment?.P.Length} keep sides {garmentKeepSides} flips {garmentSideFlips} through-leg {garmentThroughLeg} held {garmentThroughLegCount:F0} untrap-held {garment?.UntrapHeldBack} guide-aware {garmentGuide.ContactAware} untrap {bodyUntrap} body-surface {bodySurface?.ActiveFaces} band {bodyBand*1000:F0}mm core x{bodyCoreScale:F2} residual {garment?.BodySurfaceResidual} ({garment?.BodySurfaceDepth*1000:F1}mm)",gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
+        $"slot {meshSlot} | {autoLegsStatus}","collision: "+garmentCollisionStatus,"probe: "+garmentBoneProbe.Status+" | split: "+(garmentSource?.AutoStatus??""),bodySourceStatus,garmentPelvisFitStatus,bodyFitStatus,BodySdfLiveStatus(),$"deep targets {garmentDeepTargets} autofit {bodyAutoFit} ground {garmentGround} ({garment?.GroundContacts}) smooth {garmentSmoothJumps} {garmentJumpSeconds:F1}s jumps {garmentJumpCount} last {garmentLastJump*100:F0}cm solver {garmentMs:F1}ms faces {garment?.SurfaceFaceCount} verts {garment?.P.Length} keep sides {garmentKeepSides} flips {garmentSideFlips} through-leg {garmentThroughLeg} held {garmentThroughLegCount:F0} untrap-held {garment?.UntrapHeldBack} guide-aware {garmentGuide.ContactAware} untrap {bodyUntrap} body-surface {bodySurface?.ActiveFaces} band {bodyBand*1000:F0}mm core x{bodyCoreScale:F2} residual {garment?.BodySurfaceResidual} ({garment?.BodySurfaceDepth*1000:F1}mm)",gpuFollowStatus,gpuFollowerSummary,gpuStatus,gpuVerifyStatus,bodySourceStatus,bodySkinStatus}.Where(x=>!string.IsNullOrEmpty(x)));
     void DrawGpuVertexControls(LiftMesh mesh){
         if(!ImGui.CollapsingHeader(T("P3：直接改寫頂點（分步工具）","P3: vertex rewrite (step tools)")))return;
         EnsureGpuDraw();

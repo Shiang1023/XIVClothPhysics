@@ -31,48 +31,54 @@ public sealed partial class Plugin {
     float liftAmount=.10f,liftYaw,liftPitch,liftAngle=30;
     bool liftConsent,liftIsolate,liftErase;
     int liftLod,liftMesh=-1,liftSeed=-1;
-    void ResetLiftRegions(){GpuRestore(T("載入了其他模型","another model was loaded"));ResetGarmentPreview();liftLods=[];liftFileHash="";liftLod=0;liftMesh=-1;liftSeed=-1;liftConsent=false;liftStatus="Not exported";}
+    void ResetLiftRegions(){GpuRestore(T("載入了其他模型","another model was loaded"));bodyAutoLegs=null;autoLegsStatus="";ResetGarmentPreview();liftLods=[];liftFileHash="";liftLod=0;liftMesh=-1;liftSeed=-1;liftConsent=false;liftStatus="Not exported";}
     void PrepareLiftRegions(MdlFile file){
         ResetLiftRegions();
         loadedVertexBufferSizes=file.FileHeader.VertexBufferSize.ToArray();loadedIndexBufferSizes=file.FileHeader.IndexBufferSize.ToArray();
         RememberLodVertexData(file);
         try{
-            var h=file.FileHeader;int lodCount=Math.Min((int)h.LodCount,Math.Min(file.Lods.Length,3));
-            if(lodCount<1||file.Meshes.Length<1||file.Meshes.Length>512)throw new ArgumentException("Unsupported MDL LOD/mesh count");
-            var result=new List<LiftLod>();int totalFaces=0;
-            for(int l=0;l<lodCount;l++){
-                var lod=file.Lods[l];int first=lod.MeshIndex,count=lod.MeshCount;
-                if(count<0||count>128||first<0||first+count>file.Meshes.Length||first+count>file.VertexDeclarations.Length)
-                    throw new ArgumentException($"LOD{l}: invalid mesh range");
-                var meshes=new List<LiftMesh>();
-                var vb=file.Data.AsSpan(checked((int)h.VertexOffset[l]),checked((int)h.VertexBufferSize[l]));
-                var ib=file.Data.AsSpan(checked((int)h.IndexOffset[l]),checked((int)h.IndexBufferSize[l]));
-                for(int id=first;id<first+count;id++){
-                    var m=file.Meshes[id];
-                    if(m.VertexCount<1||m.IndexCount<3||m.IndexCount%3!=0||m.IndexCount>MeshGeometry.MaxIndices)
-                        continue;
-                    var decl=file.VertexDeclarations[id].VertexElements.Where(e=>e.Usage==0&&e.UsageIndex==0).ToArray();
-                    if(decl.Length!=1)continue;
-                    var e=decl[0];int stream=e.Stream;
-                    if(stream>=m.VertexStreamCount||stream>=m.VertexBufferStride.Length||stream>=m.VertexBufferOffset.Length||
-                       (e.Type!=2&&e.Type!=14))continue;
-                    int stride=m.VertexBufferStride[stream],vertexOffset=checked((int)m.VertexBufferOffset[stream]);
-                    var points=MeshGeometry.DecodePositions(vb,vertexOffset,stride,e.Offset,checked((int)m.VertexCount),e.Type);
-                    var indices=MeshGeometry.DecodeIndices(ib,2L*m.StartIndex,checked((int)m.IndexCount),points.Length);
-                    string material=m.MaterialIndex<file.MaterialNameOffsets.Length?MeshClassification.ReadString(file.Strings,file.MaterialNameOffsets[m.MaterialIndex]):"";
-                    totalFaces=checked(totalFaces+indices.Length/3);
-                    if(totalFaces>300000)throw new ArgumentException("Face selection limit exceeded");
-                    var part=new LiftMesh(l,id,m.MaterialIndex,points,indices,material,e.Type,stream,stride,e.Offset,vertexOffset);
-                    ReadLiftSkin(file,part);meshes.Add(part);
-                }
-                result.Add(new(l,first,count,meshes.ToArray()));
-            }
+            var result=BuildLiftLods(file,out int totalFaces);int lodCount=result.Count;
             if(totalFaces==0)throw new ArgumentException("No supported indexed position meshes in any LOD");
             liftLods=result.ToArray();liftFileHash=DrawCorrelation.IndexFingerprint(file.Data);
             liftStatus=$"Loaded {lodCount} LODs / {result.Sum(x=>x.Meshes.Length)} supported meshes / {totalFaces} faces. All masks empty.";
             liftMesh=liftLods.SelectMany(x=>x.Meshes).Select(x=>(int?)x.MeshId).FirstOrDefault()??-1;
             AutoSegmentLoaded();
         }catch(Exception ex){liftStatus="Face analysis failed: "+ex.Message;}
+    }
+    // 0.5.71: mesh/skin extraction without touching the loaded-model state, so
+    // a second model (the worn legs, for a top's body collision) can be read.
+    List<LiftLod> BuildLiftLods(MdlFile file,out int totalFaces){
+        var h=file.FileHeader;int lodCount=Math.Min((int)h.LodCount,Math.Min(file.Lods.Length,3));
+        if(lodCount<1||file.Meshes.Length<1||file.Meshes.Length>512)throw new ArgumentException("Unsupported MDL LOD/mesh count");
+        var result=new List<LiftLod>();totalFaces=0;
+        for(int l=0;l<lodCount;l++){
+            var lod=file.Lods[l];int first=lod.MeshIndex,count=lod.MeshCount;
+            if(count<0||count>128||first<0||first+count>file.Meshes.Length||first+count>file.VertexDeclarations.Length)
+                throw new ArgumentException($"LOD{l}: invalid mesh range");
+            var meshes=new List<LiftMesh>();
+            var vb=file.Data.AsSpan(checked((int)h.VertexOffset[l]),checked((int)h.VertexBufferSize[l]));
+            var ib=file.Data.AsSpan(checked((int)h.IndexOffset[l]),checked((int)h.IndexBufferSize[l]));
+            for(int id=first;id<first+count;id++){
+                var m=file.Meshes[id];
+                if(m.VertexCount<1||m.IndexCount<3||m.IndexCount%3!=0||m.IndexCount>MeshGeometry.MaxIndices)
+                continue;
+                var decl=file.VertexDeclarations[id].VertexElements.Where(e=>e.Usage==0&&e.UsageIndex==0).ToArray();
+                if(decl.Length!=1)continue;
+                var e=decl[0];int stream=e.Stream;
+                if(stream>=m.VertexStreamCount||stream>=m.VertexBufferStride.Length||stream>=m.VertexBufferOffset.Length||
+                   (e.Type!=2&&e.Type!=14))continue;
+                int stride=m.VertexBufferStride[stream],vertexOffset=checked((int)m.VertexBufferOffset[stream]);
+                var points=MeshGeometry.DecodePositions(vb,vertexOffset,stride,e.Offset,checked((int)m.VertexCount),e.Type);
+                var indices=MeshGeometry.DecodeIndices(ib,2L*m.StartIndex,checked((int)m.IndexCount),points.Length);
+                string material=m.MaterialIndex<file.MaterialNameOffsets.Length?MeshClassification.ReadString(file.Strings,file.MaterialNameOffsets[m.MaterialIndex]):"";
+                totalFaces=checked(totalFaces+indices.Length/3);
+                if(totalFaces>300000)throw new ArgumentException("Face selection limit exceeded");
+                var part=new LiftMesh(l,id,m.MaterialIndex,points,indices,material,e.Type,stream,stride,e.Offset,vertexOffset);
+                ReadLiftSkin(file,part);meshes.Add(part);
+            }
+            result.Add(new(l,first,count,meshes.ToArray()));
+        }
+        return result;
     }
     void DrawStaticLift(){
         ImGui.Separator();

@@ -8,6 +8,16 @@ public sealed record BodySurfaceSource(Vector3[] Points,int[] Indices,GarmentSki
     // 0.5.54: faces that are not real skin (leg/shorts faces found inside the
     // garment model). Same order as the faces; empty when none are tagged.
     public bool[] AuxiliaryFaces {get;init;}=[];
+    // 0.5.71: two sources (e.g. a top's own skin and the worn legs' skin).
+    public static BodySurfaceSource Combine(BodySurfaceSource a,BodySurfaceSource b){
+        var palette=a.Palette.ToList();var map=new int[b.Palette.Length];
+        for(int i=0;i<b.Palette.Length;i++){int at=palette.IndexOf(b.Palette[i]);if(at<0){at=palette.Count;palette.Add(b.Palette[i]);}map[i]=at;}
+        var weights=a.Weights.Concat(b.Weights.Select(ws=>ws.Select(w=>w.Bone>=0&&w.Bone<map.Length?new GarmentSkinning.Influence(map[w.Bone],w.Weight):w).ToArray())).ToArray();
+        int offset=a.Points.Length;
+        var aux=a.AuxiliaryFaces.Length==0&&b.AuxiliaryFaces.Length==0?Array.Empty<bool>():
+            (a.AuxiliaryFaces.Length>0?a.AuxiliaryFaces:new bool[a.FaceCount]).Concat(b.AuxiliaryFaces.Length>0?b.AuxiliaryFaces:new bool[b.FaceCount]).ToArray();
+        return new(a.Points.Concat(b.Points).ToArray(),a.Indices.Concat(b.Indices.Select(i=>i+offset)).ToArray(),weights,palette.ToArray(),a.Label+" + "+b.Label){AuxiliaryFaces=aux};
+    }
     public static BodySurfaceSource Merge(IEnumerable<(Vector3[] Points,int[] Indices,GarmentSkinning.Influence[][] Weights,string[] Palette)> parts,string label)=>
         MergeTagged(parts.Select(p=>(p.Points,p.Indices,p.Weights,p.Palette,false)),label);
     public static BodySurfaceSource MergeTagged(IEnumerable<(Vector3[] Points,int[] Indices,GarmentSkinning.Influence[][] Weights,string[] Palette,bool Auxiliary)> parts,string label){

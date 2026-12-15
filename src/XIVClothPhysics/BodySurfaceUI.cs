@@ -25,10 +25,14 @@ public sealed partial class Plugin {
 
     BodySurfaceSource? CollectBodySkin(int lod,out string status){
         if(lod<0||lod>=liftLods.Length){status="No model loaded";return null;}
+        return CollectBodySkinFrom(liftLods[lod],$"LOD{lod}",out status);
+    }
+    BodySurfaceSource? CollectBodySkinFrom(LiftLod lodData,string name,out string status){
+        int lod=lodData.Index;
         // Skin-material meshes, plus leg skin / safety shorts that the automatic
         // split found inside garment meshes (0.5.34).
         var parts=new List<(Vector3[] Points,int[] Indices,GarmentSkinning.Influence[][] Weights,string[] Palette,bool Auxiliary)>();var labels=new List<string>();
-        foreach(var m in liftLods[lod].Meshes){
+        foreach(var m in lodData.Meshes){
             if(m.SkinWeights.Length!=m.Points.Length||m.SkinPalette.Length==0)continue;
             if(m.Role==MeshRole.Body){parts.Add((m.Points,m.Indices,m.SkinWeights,m.SkinPalette,false));labels.Add($"{m.MeshId}");}
             else if(m.AutoBody.Length==m.Indices.Length/3&&m.AutoBody.Any(x=>x)){
@@ -37,9 +41,9 @@ public sealed partial class Plugin {
                 if(idx.Count>0){parts.Add((m.Points,idx.ToArray(),m.SkinWeights,m.SkinPalette,true));labels.Add($"{m.MeshId}(auto)");}
             }
         }
-        if(parts.Count==0){status=$"LOD{lod}: no skin mesh or auto-detected leg/shorts faces in this model";return null;}
+        if(parts.Count==0){status=$"{name}: no skin mesh or auto-detected leg/shorts faces in this model";return null;}
         try{
-            var merged=BodySurfaceSource.MergeTagged(parts,$"LOD{lod} skin meshes {string.Join(",",labels)}").LowerBody();
+            var merged=BodySurfaceSource.MergeTagged(parts,$"{name} skin meshes {string.Join(",",labels)}").LowerBody();
             status=$"{merged.Label}: {merged.Points.Length} v / {merged.FaceCount} tri (lower body)";
             return merged;
         }catch(Exception ex){status="Body skin unusable: "+ex.Message;return null;}
@@ -49,7 +53,14 @@ public sealed partial class Plugin {
         string status;
         var source=bodyCaptured;
         if(source!=null)status="Captured: "+source.Label+$" ({source.Points.Length} v / {source.FaceCount} tri)";
-        else source=CollectBodySkin(garmentMesh.Lod,out status);
+        else{
+            source=CollectBodySkin(garmentMesh.Lod,out status);
+            // 0.5.71: a top carries no leg skin; add the worn legs model's skin.
+            if(bodyAutoLegs is {} legs){
+                source=source==null?legs:BodySurfaceSource.Combine(source,legs);
+                status=(source==legs?"":status+" + ")+"worn legs: "+legs.Label+$" ({legs.Points.Length} v)";
+            }
+        }
         if(source==null){bodySourceStatus=status+" | capture a Bibo+ body/legs model first";return;}
         try{
             var bodyRest=DeformedBind(source.Points,source.Weights,source.Palette,bodyDeform);

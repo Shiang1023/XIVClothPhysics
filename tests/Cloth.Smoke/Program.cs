@@ -1579,3 +1579,12 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!(tlEarly<.05f&&MathF.Abs(tlMid-.2f)<.02f&&MathF.Abs(tlEnd-.4f)<1e-5f&&!tl.InTransition))throw new Exception($"transition {tlEarly} {tlMid} {tlEnd}");
     Console.WriteLine("PASS pose jump blended over the transition");
 }
+{
+    // 0.5.71: combining a top's own skin with the worn legs' skin.
+    var cbA=new BodySurfaceSource([Vector3.Zero,Vector3.UnitX,Vector3.UnitY],[0,1,2],[[new(0,1f)],[new(0,1f)],[new(0,1f)]],["j_kosi"],"top");
+    var cbB=new BodySurfaceSource([Vector3.Zero,Vector3.UnitZ,Vector3.UnitY],[0,1,2],[[new(0,1f)],[new(1,1f)],[new(1,.5f),new(0,.5f)]],["j_asi_a_l","j_kosi"],"legs"){AuxiliaryFaces=[true]};
+    var cb=BodySurfaceSource.Combine(cbA,cbB);
+    if(cb.Points.Length!=6||cb.Indices[3]!=3||cb.Palette.Length!=2||cb.Weights[4][0].Bone!=0||cb.Weights[3][0].Bone!=1||cb.AuxiliaryFaces is not [false,true])
+        throw new Exception("combine body sources");
+    Console.WriteLine("PASS body sources combined (palette remapped, faces offset)");
+}

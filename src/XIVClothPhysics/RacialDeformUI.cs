@@ -49,7 +49,7 @@ public sealed partial class Plugin {
         var reference=garmentBoneProbe.SkinReference;
         racialActorRace=GarmentSourceAddress() is {} a?SkeletonProbe.ActorRace(a):0;
         int model=racialModelOverride>0?racialModelOverride:garmentModelRace;
-        int body=bodyCaptured!=null?bodyCapturedRace:model;
+        int body=bodyCaptured!=null?bodyCapturedRace:bodyAutoLegs!=null&&bodyAutoLegsRace>0?bodyAutoLegsRace:model;
         if(!racialDeform){
             if(racialKey!="off"){racialKey="off";garmentDeform=null;bodyDeform=null;}
             racialStatus=T("種族體型修正已關閉","Racial deformation off");return;

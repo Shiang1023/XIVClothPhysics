@@ -13,7 +13,7 @@ public sealed partial class Plugin {
     void ApplyCollisionFixDefaults(){
         bodySdfEnabled=true;bodySdfFrictionOn=true;bodySdfFriction=.6f;bodySdfKeepSides=true;bodySdfFaces=true;bodySdfKey=null;
         garmentKeepSides=true;garmentThroughLeg=true;garmentDeepTargets=true;
-        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;garmentSmoothJumps=true;garmentJumpSeconds=.6f;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
+        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;bodyAutoLegsEnabled=true;garmentSmoothJumps=true;garmentJumpSeconds=.6f;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
         racialDeform=true;racialInheritParent=true;racialRest=true;racialModelOverride=0;ResetRacialDeform();
         gpuFollowers=true;gpuFollowBuiltFor=null;gpuFacePush=true;gpuPushLatest=true;gpuPushSkinOnly=true;gpuPushBindTolerance=true;
         gpuPushMaxLift=.045f;gpuPushHold=true;gpuPushFreeFacesOnly=true;gpuPushSpread=true;gpuFaceGap=.003f;
@@ -47,6 +47,7 @@ public sealed partial class Plugin {
             else GpuRestore(T("手動關閉","turned off"));
         }
         if(bodySdfEnabled&&bodySdfTask!=null)ImGui.TextWrapped(bodySdfStatus);
+        if(autoLegsStatus.Length>0)ImGui.TextWrapped(autoLegsStatus);
         if(gpuSwap!=null&&gpuFollow){if(gpuFollowStatus.Length>0)ImGui.TextWrapped(gpuFollowStatus);}
         else if(gpuStatus.Length>0)ImGui.TextWrapped(gpuStatus);
         if(ImGui.Button(T("複製診斷資訊","Copy diagnostics")))ImGui.SetClipboardText(GpuDiagnostics());
@@ -93,6 +94,9 @@ public sealed partial class Plugin {
             Tip("越長越不容易穿模，但套用姿勢後要等越久才定型。","Longer is safer but the cloth takes longer to settle after a pose change.");
             ImGui.TextWrapped(T($"已平滑過渡：{garmentJumpCount} 次（上次跳變 {garmentLastJump*100:F0} cm）{(garmentTimeline.InTransition?"｜過渡中":"")}",$"Smoothed: {garmentJumpCount} times (last jump {garmentLastJump*100:F0} cm){(garmentTimeline.InTransition?" | in transition":"")}"));
         }
+        if(Toggle("上衣自動加入腿部皮膚","Tops: add the worn legs' skin automatically",ref bodyAutoLegsEnabled,
+            "0.5.71：上衣模型裡沒有大腿；啟動物理時自動讀取角色身上穿的下身模型，把它的皮膚加入身體碰撞。",
+            "0.5.71: a top model has no thighs; when the physics starts, the legs model the actor wears is read and its skin added to the body collision."))RequestAutoLegs();
         Toggle("地面碰撞","Ground collision",ref garmentGround,
             "0.5.69：以角色站立點的高度當地面，躺下或跪坐時長裙不會穿過地板。",
             "0.5.69: the actor's root height is the floor, so a long skirt does not fall through it when lying or kneeling.");

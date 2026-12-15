@@ -1621,3 +1621,11 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(off.ClothFaces!=0)throw new Exception("hanging parts toggle off");
     Console.WriteLine($"PASS hanging coat tails without skirt bones: {r.Summary}");
 }
+{
+    // 0.5.74: stockings / boots (leg-bone weighted) count as leg collider; skirt panels do not.
+    var lp=new[]{"j_asi_b_l","j_asi_c_l","j_sk_f_a_l","j_kosi"};
+    GarmentSkinning.Influence[][] lw=[[new(0,1f)],[new(0,.5f),new(1,.5f)],[new(1,1f)],[new(2,1f)],[new(2,.5f),new(3,.5f)],[new(3,1f)]];
+    var lf=GarmentSegmentation.LegFaces([0,1,2,3,4,5,0,1,3],lw,lp);
+    if(!lf[0]||lf[1]||lf[2])throw new Exception("leg wear faces");
+    Console.WriteLine("PASS leg wear (stockings/boots) faces");
+}

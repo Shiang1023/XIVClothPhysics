@@ -25,9 +25,12 @@ public sealed partial class Plugin {
 
     BodySurfaceSource? CollectBodySkin(int lod,out string status){
         if(lod<0||lod>=liftLods.Length){status="No model loaded";return null;}
-        return CollectBodySkinFrom(liftLods[lod],$"LOD{lod}",out status);
+        return CollectBodySkinFrom(liftLods[lod],$"LOD{lod}",out status,legGarmentsInModel);
     }
-    BodySurfaceSource? CollectBodySkinFrom(LiftLod lodData,string name,out string status){
+    // 0.5.74: legGarments also takes stockings / tights / boot shafts (whole
+    // meshes or faces moved by the leg bones) as body surface.
+    bool legGarmentsInModel=>meshSlot==3||meshSlot==4;
+    BodySurfaceSource? CollectBodySkinFrom(LiftLod lodData,string name,out string status,bool legGarments=false){
         int lod=lodData.Index;
         // Skin-material meshes, plus leg skin / safety shorts that the automatic
         // split found inside garment meshes (0.5.34).
@@ -35,6 +38,12 @@ public sealed partial class Plugin {
         foreach(var m in lodData.Meshes){
             if(m.SkinWeights.Length!=m.Points.Length||m.SkinPalette.Length==0)continue;
             if(m.Role==MeshRole.Body){parts.Add((m.Points,m.Indices,m.SkinWeights,m.SkinPalette,false));labels.Add($"{m.MeshId}");}
+            else if(legGarments&&bodyLegGarments&&!m.SelectedFaces.Any(x=>x)&&GarmentSegmentation.LegFaces(m.Indices,m.SkinWeights,m.SkinPalette) is var legFaces&&
+                    legFaces.Count(x=>x)>=Math.Max(8,legFaces.Length/4)){
+                var idx=new List<int>();var sel=m.SelectedFaces.Length==legFaces.Length?m.SelectedFaces:null;
+                for(int f=0;f<legFaces.Length;f++)if(legFaces[f]&&(sel==null||!sel[f]))idx.AddRange(m.Indices.AsSpan(3*f,3).ToArray());
+                if(idx.Count>0){parts.Add((m.Points,idx.ToArray(),m.SkinWeights,m.SkinPalette,false));labels.Add($"{m.MeshId}(leg wear)");}
+            }
             else if(m.AutoBody.Length==m.Indices.Length/3&&m.AutoBody.Any(x=>x)){
                 var idx=new List<int>();
                 for(int f=0;f<m.AutoBody.Length;f++)if(m.AutoBody[f]&&!m.SelectedFaces[f])idx.AddRange(m.Indices.AsSpan(3*f,3).ToArray());
@@ -140,7 +149,7 @@ public sealed partial class Plugin {
         ImGui.TextWrapped(T("預設使用衣物模型內的皮膚 Mesh。若衣物沒有包含大腿或臀部皮膚，先載入你正在使用的 Bibo+ 身體／腿部模型，按下擷取，再載入衣物模型。",
             "By default the skin meshes inside the garment model are used. If the garment omits thighs or hips, load your active Bibo+ body/legs model, capture it, then load the garment model."));
         if(ImGui.Button(T("擷取目前模型的皮膚作為身體來源","Capture this model's skin as body source"))){
-            bodyCaptured=CollectBodySkin(liftLod,out var status);bodyCapturedRace=MdlRace(ModelPathNow);ResetRacialDeform();
+            bodyCaptured=CollectBodySkinFrom(liftLods[liftLod],$"LOD{liftLod}",out var status,true);bodyCapturedRace=MdlRace(ModelPathNow);ResetRacialDeform();
             bodySourceStatus=bodyCaptured==null?status:"Captured: "+status;
             if(garmentSource!=null)PrepareBodySurface(garmentSource);
         }

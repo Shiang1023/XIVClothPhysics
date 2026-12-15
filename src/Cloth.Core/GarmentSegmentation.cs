@@ -37,6 +37,21 @@ public static class GarmentSegmentation {
         }
         return n>=6&&cut-lo>=.03f?result:null;
     }
+    // 0.5.74: faces of a leg-hugging garment (stockings, tights, boot shafts,
+    // shorts): mostly moved by the leg bones and not by skirt bones. Used as
+    // body collider for the worn legs / feet models.
+    public static bool[] LegFaces(int[] indices,GarmentSkinning.Influence[][] weights,string[] palette,float legMin=.5f,float clothFace=.2f){
+        var skirt=palette.Select(IsSkirt).ToArray();var leg=palette.Select(IsLeg).ToArray();
+        float Sum(GarmentSkinning.Influence[] w,bool[] mask)=>w.Where(x=>x.Bone>=0&&x.Bone<mask.Length&&mask[x.Bone]).Sum(x=>x.Weight);
+        var l=weights.Select(w=>Sum(w,leg)).ToArray();var s=weights.Select(w=>Sum(w,skirt)).ToArray();
+        var result=new bool[indices.Length/3];
+        for(int f=0;f<result.Length;f++){
+            int a=indices[3*f],b=indices[3*f+1],c=indices[3*f+2];
+            if(a<0||b<0||c<0||a>=weights.Length||b>=weights.Length||c>=weights.Length)continue;
+            result[f]=(l[a]+l[b]+l[c])/3>=legMin&&(s[a]+s[b]+s[c])/3<clothFace;
+        }
+        return result;
+    }
     public static SegmentationResult Classify(Vector3[] points,int[] indices,GarmentSkinning.Influence[][] weights,string[] palette,
         float clothFace=.2f,float legFace=.05f,bool hangingParts=true){
         if(points.Length!=weights.Length||indices.Length%3!=0||indices.Any(i=>i<0||i>=points.Length))throw new ArgumentException("Segmentation input mismatch");

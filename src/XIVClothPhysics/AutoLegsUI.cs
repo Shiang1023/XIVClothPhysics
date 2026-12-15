@@ -44,6 +44,16 @@ public sealed partial class Plugin {
             // Leg skin sewn into a garment mesh (vanilla) is found the same way as for skirts.
             foreach(var m in lods[0].Meshes)if(m.Role!=MeshRole.Body&&m.SkinWeights.Length==m.Points.Length)AutoSegment(m,false);
             var skin=CollectBodySkinFrom(lods[0],"Legs",out var status);
+            if(skin==null){
+                // Trousers with no visible skin: they hug the legs, so the trousers
+                // themselves stand in for the leg surface.
+                var parts=lods[0].Meshes.Where(m=>m.SkinWeights.Length==m.Points.Length&&m.SkinPalette.Length>0)
+                    .Select(m=>(m.Points,m.Indices,m.SkinWeights,m.SkinPalette,true)).ToList();
+                if(parts.Count>0)try{
+                    skin=BodySurfaceSource.MergeTagged(parts,"Legs garment as leg surface").LowerBody();
+                    status=$"{skin.Label}: {skin.Points.Length} v / {skin.FaceCount} tri";
+                }catch(Exception ex){status+=" | "+ex.Message;skin=null;}
+            }
             bodyAutoLegs=skin;bodyAutoLegsRace=MdlRace(worn.Actual);if(bodyAutoLegsRace==0)bodyAutoLegsRace=MdlRace(worn.GamePath);
             autoLegsStatus=skin==null?T("腿部模型沒有皮膚：","Legs model has no skin: ")+status:T($"已加入腿部皮膚（{worn.GamePath}）：",$"Added leg skin ({worn.GamePath}): ")+status;
             ResetRacialDeform();

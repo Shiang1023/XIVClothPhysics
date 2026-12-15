@@ -1599,3 +1599,25 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     topAlign.Clear();Reject(()=>topAlign.MeasureRigid(new Vector3(0,2.5f,0),Quaternion.Identity,topLo,topHi));
     Console.WriteLine("PASS top garments calibrate against the garment box");
 }
+{
+    // 0.5.73: a top with coat tails bound only to the pelvis (no skirt bones).
+    var hp=new[]{"j_sebo_c","j_kosi","j_asi_a_l"};
+    var pts=new List<Vector3>();var ws=new List<GarmentSkinning.Influence[]>();var idx=new List<int>();
+    const int cols=8;float[] ys=[1.40f,1.30f,1.20f,1.10f,1.02f,.95f,.85f,.75f,.65f,.55f];
+    for(int j=0;j<ys.Length;j++)for(int i=0;i<cols;i++){
+        pts.Add(new(i*.03f,ys[j],0));
+        ws.Add(ys[j]>=1.2f?[new(0,1f)]:ys[j]>=1.1f?[new(0,.5f),new(1,.5f)]:[new(1,1f)]);
+    }
+    for(int j=0;j+1<ys.Length;j++)for(int i=0;i+1<cols;i++){int a=j*cols+i;idx.AddRange([a,a+1,a+cols,a+1,a+cols+1,a+cols]);}
+    var r=GarmentSegmentation.Classify(pts.ToArray(),idx.ToArray(),ws.ToArray(),hp);
+    if(r.Hanging==null||r.HangingFaces==0||r.ClothFaces==0)throw new Exception("hanging tails not found: "+r.Summary);
+    bool chestFree=Enumerable.Range(0,idx.Count/3).Any(f=>r.Cloth[f]&&idx.Skip(3*f).Take(3).Any(v=>pts[v].Y>1.15f));
+    bool tailCloth=Enumerable.Range(0,idx.Count/3).Where(f=>idx.Skip(3*f).Take(3).All(v=>pts[v].Y<.7f)).All(f=>r.Cloth[f]);
+    if(chestFree||!tailCloth)throw new Exception($"hanging selection chest {chestFree} tail {tailCloth}: {r.Summary}");
+    var pins=SkirtFit.WeightPins(hp,ws.ToArray(),free:r.Hanging);
+    int lowest=(ys.Length-1)*cols;
+    if(pins==null||pins[lowest]||!pins[0])throw new Exception("hanging tail must be free, torso pinned");
+    var off=GarmentSegmentation.Classify(pts.ToArray(),idx.ToArray(),ws.ToArray(),hp,hangingParts:false);
+    if(off.ClothFaces!=0)throw new Exception("hanging parts toggle off");
+    Console.WriteLine($"PASS hanging coat tails without skirt bones: {r.Summary}");
+}

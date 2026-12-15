@@ -209,7 +209,7 @@ public sealed partial class Plugin {
         ResetGarmentPreview();
         try{
             if(current.Role!=MeshRole.EquipmentCandidate&&current.Role!=MeshRole.Cloth)throw new ArgumentException("Only confirmed equipment-cloth candidates are supported");
-            var weightPins=garmentWeightPins&&current.SkinWeights.Length==current.Points.Length?SkirtFit.WeightPins(current.SkinPalette,current.SkinWeights):null;
+            var weightPins=garmentWeightPins&&current.SkinWeights.Length==current.Points.Length?SkirtFit.WeightPins(current.SkinPalette,current.SkinWeights,free:current.AutoHanging.Length==current.Points.Length?current.AutoHanging:null):null;
             garmentModelRace=MdlRace(ModelPathNow);ResetRacialDeform();
             garment=new GarmentXpbd(GarmentRestPoints(current),current.Indices,current.VertexMask(),garmentAnchor,garmentWeld,weightPins);
             garmentRestDeform=garmentDeform;

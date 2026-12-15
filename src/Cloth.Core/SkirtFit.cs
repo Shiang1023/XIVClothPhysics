@@ -6,10 +6,11 @@ public static class SkirtFit {
     // Vertices the skirt bones barely move (waistband, body-weighted parts)
     // are pinned; the rest is simulated. Returns null when that split is
     // unusable (no pins or nothing free), so the caller can fall back.
-    public static bool[]? WeightPins(string[] palette,GarmentSkinning.Influence[][] weights,float threshold=.35f){
+    // 0.5.73: vertices marked free (hanging hem without skirt bones) are not pinned.
+    public static bool[]? WeightPins(string[] palette,GarmentSkinning.Influence[][] weights,float threshold=.35f,bool[]? free=null){
         if(weights.Length==0)return null;
         var skirt=palette.Select(n=>n.StartsWith("j_sk_",StringComparison.Ordinal)).ToArray();
-        var pins=weights.Select(w=>w.Where(x=>x.Bone>=0&&x.Bone<skirt.Length&&skirt[x.Bone]).Sum(x=>x.Weight)<threshold).ToArray();
+        var pins=weights.Select((w,i)=>!(free!=null&&i<free.Length&&free[i])&&w.Where(x=>x.Bone>=0&&x.Bone<skirt.Length&&skirt[x.Bone]).Sum(x=>x.Weight)<threshold).ToArray();
         int pinned=pins.Count(x=>x);
         return pinned==0||pinned==pins.Length?null:pins;
     }

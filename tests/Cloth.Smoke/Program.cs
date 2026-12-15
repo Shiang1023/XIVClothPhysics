@@ -1588,3 +1588,14 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
         throw new Exception("combine body sources");
     Console.WriteLine("PASS body sources combined (palette remapped, faces offset)");
 }
+{
+    // 0.5.72: a top (neck to below the hips) calibrates against its box, not its top centre.
+    var topAlign=new GarmentPoseAlignment();
+    var topLo=new Vector3(-.3f,.35f,-.15f);var topHi=new Vector3(.3f,1.25f,.15f);
+    topAlign.MeasureRigid(new Vector3(0,.65f,0),Quaternion.Identity,topLo,topHi);
+    if(topAlign.RawDistance<.5f)throw new Exception("top test setup");
+    var topCaps=GarmentLegProxy.FromBones(new(-.08f,.65f,0),new(.08f,.65f,0),new(-.08f,.35f,0),new(.08f,.35f,0),new(-.08f,0,0),new(.08f,0,0),topLo,topHi,.07f,.05f,.08f,0);
+    if(topCaps.Length!=5)throw new Exception("top capsules");
+    topAlign.Clear();Reject(()=>topAlign.MeasureRigid(new Vector3(0,2.5f,0),Quaternion.Identity,topLo,topHi));
+    Console.WriteLine("PASS top garments calibrate against the garment box");
+}

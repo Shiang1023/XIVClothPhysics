@@ -46,6 +46,27 @@ public sealed partial class Plugin {
     // to the pinned (skinned) waist; shrink at once, grow back slowly.
     // 0.5.58: keep each particle on its own side of the legs.
     float garmentRootY;bool garmentGround=true;
+    // 0.5.75: real gravity / floor in solver space when the model is rotated
+    // (Brio model transform): model->world is the skeleton transform, model->
+    // solver is the actor yaw only, so down_solver = yaw * inverse(model rotation) * down.
+    Vector3 garmentRootPos;Quaternion garmentYawRel=Quaternion.Identity;float garmentFloorWorldY;bool garmentSceneGravity=true;string garmentGravityStatus="";
+    (Vector3 Down,float Ground) SolverGroundFrame(){
+        var up=Vector3.UnitY;float offset=0;garmentGravityStatus="";
+        if(garmentSceneGravity&&garmentMotion==2&&garmentBoneProbe.Scene is {} scene){
+            var rs=Quaternion.Normalize(scene.Rotation);
+            var upModel=Vector3.Transform(Vector3.UnitY,Quaternion.Conjugate(rs));
+            var upSolver=Vector3.Transform(upModel,garmentYawRel);
+            float scale=scene.Scale.Y>.01f&&float.IsFinite(scene.Scale.Y)?scene.Scale.Y:1;
+            float d=(garmentFloorWorldY-scene.Position.Y)/scale;
+            if(float.IsFinite(upSolver.LengthSquared())&&upSolver.LengthSquared()>.5f){
+                up=Vector3.Normalize(upSolver);
+                if(float.IsFinite(d)&&MathF.Abs(d)<3)offset=d;
+                float tilt=MathF.Acos(Math.Clamp(upModel.Y/upModel.Length(),-1,1))*180/MathF.PI;
+                garmentGravityStatus=$"model tilt {tilt:F0}°, floor {offset*100:F0} cm from the model root";
+            }
+        }
+        return (-up,Vector3.Dot(garmentRootPos,up)+offset);
+    }
     // 0.5.70: smooth transition when a pose is applied at once.
     bool garmentSmoothJumps=true;float garmentJumpSeconds=.6f,garmentLastJump;int garmentJumpCount;
     readonly GarmentLegSides garmentLegSides=new();bool garmentKeepSides=true,garmentThroughLeg=true;int garmentSideFlips;float garmentThroughLegCount;
@@ -255,8 +276,8 @@ public sealed partial class Plugin {
             if(elapsed>.0001&&elapsed<=.05){garmentActorVelocity=(p-garmentLastPlayer)/(float)elapsed;garmentActorVelocityValid=true;}
             garmentLastPlayer=p;
             target=Vector3.Transform(p-garmentReference,Quaternion.CreateFromAxisAngle(Vector3.UnitY,-garmentReferenceYaw));
-            garmentRootY=target.Y;
-            targetQ=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.IEEERemainder(r-garmentReferenceYaw,2*MathF.PI));
+            garmentRootY=target.Y;garmentRootPos=target;garmentFloorWorldY=p.Y;
+            targetQ=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.IEEERemainder(r-garmentReferenceYaw,2*MathF.PI));garmentYawRel=targetQ;
         }
         if(!BuildGarmentColliders(garmentMotion==1?.30f*MathF.Sin((float)garmentTime*5):0,selectedActor)){
             garmentAccum=0;garmentMs=0;garmentPoseInterrupted=true;ClearPoseTimeline();
@@ -334,7 +355,8 @@ public sealed partial class Plugin {
                 var skinLegs=worldCapsules.Length==5?worldCapsules.Skip(1).Select(c=>c with{Radius=c.Radius/legCore}).ToArray():Array.Empty<BodyCapsule>();
                 g.ThroughLegCapsules=garmentThroughLeg&&skinLegs.Length>0?skinLegs:null;
                 g.Sdf=bodySdfEnabled&&bodySdfLive&&stepBody!=null?bodySdf:null;g.SdfTolerance=bodySdfTolerance;g.SdfFriction=bodySdfFrictionOn?bodySdfFriction:0;g.SdfKeepSides=bodySdfKeepSides;g.SdfFaces=bodySdfFaces;
-                g.GroundY=garmentGround&&garmentMotion==2?garmentRootY:null;
+                var (sceneDown,sceneGround)=SolverGroundFrame();g.Down=sceneDown;
+                g.GroundY=garmentGround&&garmentMotion==2?sceneGround:null;
                 g.SoftLimits=garmentSoftLimits;g.MaxDepenetrationSpeed=garmentDepenetrationCap?garmentDepenetrationSpeed:0;
                 if(garmentSkinPins){if(sync)subSkin=garmentAppliedPose!.Nodes;else{float blend=(float)(i+1)/steps;subSkin=garmentSkinNodes.Select((v,k)=>Vector3.Lerp(startSkin[k],v,blend)).ToArray();}}
                 g.Step(h,stepSettings,garmentOrigin,garmentRotation,worldCapsules,garmentFriction,garmentSelfGap,garmentStabilize?garmentStability:null,subSkin,garmentSkinPins&&garmentGuideEnabled?garmentGuide:null,garmentSurfaceContact&&!skinFirst,garmentSurfaceLimit,garmentPinRelief&&!skinFirst,garmentPinReliefLimit,garmentSideRecovery&&!skinFirst,garmentSideLimit,garmentAirEnabled?garmentAir:null,garmentAngularBend,garmentAngularAnimation,garmentShapeEnabled?garmentShape:null,garmentAdaptiveEnabled?garmentAdaptive:null,garmentCcd&&!skinFirst,bodySurface:stepBody,bodyBand:bodyBand,bodyLimit:bodyLimit);garmentAccum-=h;

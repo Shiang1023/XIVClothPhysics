@@ -213,6 +213,12 @@ public sealed class GarmentXpbd {
     public bool SdfFaces {get;set;}=true;
     public float? GroundY {get;set;}
     public float GroundFriction {get;set;}=.5f;
+    // 0.5.75: gravity direction in solver space. Normally straight down; a
+    // Brio model rotation (an actor laid down by tilting the whole model)
+    // turns the real "down" relative to the model, so the plugin passes it.
+    // GroundY is then the floor offset along -Down (the up axis).
+    Vector3 down=-Vector3.UnitY;
+    public Vector3 Down {get=>down;set{float l=value.Length();down=float.IsFinite(l)&&l>.5f?value/l:-Vector3.UnitY;}}
     public int GroundContacts {get;private set;}
     public int BodySurfaceResidual {get;private set;}
     public float BodySurfaceDepth {get;private set;}
@@ -377,7 +383,7 @@ public sealed class GarmentXpbd {
         adaptiveState.Update((o-frameOrigin)/dt,MathF.Abs(Quaternion.Dot(q,frameRotation))<.9238795f,dt,guided?adaptive:null);
         metricCoordinator.Clear();
         var feel=Feel;feel?.Sanitize();
-        Inverted=feel!=null&&feel.GravityAwareGuide?GarmentFeel.Inversion(q):0;
+        Inverted=feel!=null&&feel.GravityAwareGuide?GarmentFeel.Inversion(q,-down):0;
         float Influence(int i)=>guided?guide!.Influence(AnchorDistance[i])*contactWeight[i]*adaptiveState.Influence(AnchorDistance[i])*
             (Inverted>0?1-Inverted*(1-feel!.InvertedHemFollow)*GarmentFeel.Smooth(.1f,.6f,AnchorDistance[i]):1):1;
         float Metric(Cloth.Constraint c,bool bending){float l=guide!.ReferenceLength(c.L,Vector3.Distance(targets![c.A],targets[c.B]),bending);return guide.Metric(l,c.L,(AnchorDistance[c.A]+AnchorDistance[c.B])*.5f,bending);}
@@ -456,7 +462,7 @@ public sealed class GarmentXpbd {
             aerodynamics.Compute(P,airVelocity,W,air,airAcceleration);
         }else airInput.Reset();
         for(int i=0;i<P.Length;i++)if(W[i]>0){
-            P[i]+=V[i]*dt;P[i].Y-=s.Gravity*dt*dt;
+            P[i]+=V[i]*dt;P[i]+=down*(s.Gravity*dt*dt);
             if(air!=null)P[i]+=airAcceleration[i]*(dt*dt);
             if(stability!=null)P[i]+=stability.Restore(P[i],Cloth.World(targets?[i]??Rest[i],o,q),q,dt)*Influence(i);
         }
@@ -553,12 +559,14 @@ public sealed class GarmentXpbd {
         // 0.5.69: the ground (the actor's root height). Lying or kneeling on the
         // floor, a long skirt used to fall straight through it.
         if(GroundY is float ground){
-            float floor=ground+s.Gap;GroundContacts=0;
+            float floor=ground+s.Gap;GroundContacts=0;var up=-down;
             for(int i=0;i<P.Length;i++){
-                if(W[i]==0||P[i].Y>=floor)continue;
-                P[i].Y=floor;
-                P[i].X=Prev[i].X+(P[i].X-Prev[i].X)*(1-GroundFriction);P[i].Z=Prev[i].Z+(P[i].Z-Prev[i].Z)*(1-GroundFriction);
-                contactNormals[i]+=Vector3.UnitY*1e-4f;GroundContacts++;
+                float h=Vector3.Dot(P[i],up);
+                if(W[i]==0||h>=floor)continue;
+                P[i]+=up*(floor-h);
+                var move=P[i]-Prev[i];var tangent=move-up*Vector3.Dot(move,up);
+                P[i]-=tangent*GroundFriction;
+                contactNormals[i]+=up*1e-4f;GroundContacts++;
             }
         }
         if(ccdActive)ccd.Inspect(P);

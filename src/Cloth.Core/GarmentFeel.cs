@@ -28,8 +28,9 @@ public sealed class GarmentFeel {
         TetherSlack=S(TetherSlack,1,2,1.1f);
     }
     // 0 when the pelvis up axis points up, 1 when it is inverted past ~110°.
-    public static float Inversion(Quaternion q){
-        float up=Vector3.Transform(Vector3.UnitY,q).Y;
+    public static float Inversion(Quaternion q)=>Inversion(q,Vector3.UnitY);
+    public static float Inversion(Quaternion q,Vector3 worldUp){
+        float up=Vector3.Dot(Vector3.Transform(Vector3.UnitY,q),worldUp);
         float t=Math.Clamp((.5f-up)/.8f,0,1);
         return t*t*(3-2*t);
     }

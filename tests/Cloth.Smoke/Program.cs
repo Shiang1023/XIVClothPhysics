@@ -1629,3 +1629,14 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(!lf[0]||lf[1]||lf[2])throw new Exception("leg wear faces");
     Console.WriteLine("PASS leg wear (stockings/boots) faces");
 }
+{
+    // 0.5.75: a tilted gravity direction (model laid down by a Brio rotation) and its tilted floor.
+    var tc=new GarmentXpbd([new(0,.6f,0),new(.1f,.6f,0),new(0,.5f,.1f),new(.1f,.5f,.1f),new(0,.4f,0),new(.1f,.4f,0)],[0,1,2,1,3,2,2,3,4,3,5,4],[true,true,true,true,true,true],.2f,false){Down=new Vector3(1,0,0),GroundY=-.3f};
+    var tc0=tc.P.ToArray();
+    for(int k=0;k<120;k++)tc.Step(1f/120,new ClothSettings{Gravity=9.8f,Stretch=1,Bend=0,Damping=0,Inertia=0,Iterations=4,Gap=.003f,Body=true,Self=false},Vector3.Zero,Quaternion.Identity,[]);
+    int tcMoved=Enumerable.Range(0,tc.P.Length).Count(i=>tc.P[i].X>tc0[i].X+.02f);
+    float tcFloor=tc.P.Max(p=>p.X);
+    if(tcMoved==0||tcFloor>.3f-.002f)throw new Exception($"tilted gravity: moved {tcMoved}, max x {tcFloor}");
+    if(GarmentFeel.Inversion(Quaternion.CreateFromAxisAngle(Vector3.UnitZ,-MathF.PI/2),Vector3.UnitX)>1e-4f||GarmentFeel.Inversion(Quaternion.Identity,-Vector3.UnitY)<.99f)throw new Exception("inversion up axis");
+    Console.WriteLine($"PASS tilted gravity and floor (moved {tcMoved}, max x {tcFloor:F3})");
+}

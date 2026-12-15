@@ -13,7 +13,7 @@ public sealed partial class Plugin {
     void ApplyCollisionFixDefaults(){
         bodySdfEnabled=true;bodySdfFrictionOn=true;bodySdfFriction=.6f;bodySdfKeepSides=true;bodySdfFaces=true;bodySdfKey=null;
         garmentKeepSides=true;garmentThroughLeg=true;garmentDeepTargets=true;
-        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;bodyAutoLegsEnabled=true;bodyLegGarments=true;autoHangingParts=true;garmentSmoothJumps=true;garmentJumpSeconds=.6f;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
+        bodyAutoFit=true;bodyAutoFitFor=null;garmentGround=true;bodyAutoLegsEnabled=true;bodyLegGarments=true;autoHangingParts=true;garmentSceneGravity=true;garmentSmoothJumps=true;garmentJumpSeconds=.6f;garmentPelvisFit=true;garmentPelvisCap=float.NaN;bodyBand=.05f;
         racialDeform=true;racialInheritParent=true;racialRest=true;racialModelOverride=0;ResetRacialDeform();
         gpuFollowers=true;gpuFollowBuiltFor=null;gpuFacePush=true;gpuPushLatest=true;gpuPushSkinOnly=true;gpuPushBindTolerance=true;
         gpuPushMaxLift=.045f;gpuPushHold=true;gpuPushFreeFacesOnly=true;gpuPushSpread=true;gpuFaceGap=.003f;
@@ -103,6 +103,10 @@ public sealed partial class Plugin {
         if(Toggle("上衣沒有裙骨的長下擺也模擬","Tops: simulate long hems without skirt bones",ref autoHangingParts,
             "0.5.73：衣擺、燕尾等只綁在腰部骨骼、垂到腰下很遠的部分，原本遊戲會整片跟著骨盆硬轉，坐下或跨步時會穿進腿裡。開啟後這些部分也交給物理（上端固定），重新載入衣物後生效。",
             "0.5.73: coat tails and hems bound only to the pelvis, hanging well below the waist, are moved rigidly by the game and cut into the legs when sitting or striding. When on they are simulated too (top edge pinned); applies when the garment is reloaded."))AutoSegmentLoaded();
+        Toggle("重力方向跟著 Brio 模型旋轉","Gravity follows a Brio model rotation",ref garmentSceneGravity,
+            "0.5.75：用 Brio 的模型變形（Model Transform）把整個角色轉倒時，布料原本仍往角色的腳的方向掉。開啟後重力與地面改用真正的下方。",
+            "0.5.75: when Brio's Model Transform tilts the whole actor, the cloth used to fall toward the actor's feet. When on, gravity and the floor use the real down.");
+        if(garmentGravityStatus.Length>0)ImGui.TextWrapped(garmentGravityStatus);
         Toggle("地面碰撞","Ground collision",ref garmentGround,
             "0.5.69：以角色站立點的高度當地面，躺下或跪坐時長裙不會穿過地板。",
             "0.5.69: the actor's root height is the floor, so a long skirt does not fall through it when lying or kneeling.");

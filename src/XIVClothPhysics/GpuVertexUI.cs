@@ -288,7 +288,7 @@ public sealed partial class Plugin {
         }
     }
     string GpuDiagnostics()=>string.Join("\n",new[]{
-        "XIV Cloth Physics 0.5.76",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
+        "XIV Cloth Physics 0.6.0",$"model: {ModelPathNow} | mesh {garmentSource?.MeshId} LOD{garmentSource?.Lod} | {garmentSource?.Points.Length} v",
         "racial: "+racialStatus+$" | inherit parent {racialInheritParent}",
         $"swap: {(gpuSwap is {} s?$"LOD{s.Lod} {s.ByteWidth} bytes, {s.Slots.Length} slots, {s.Uploads} uploads":"none")}",
         $"follow {gpuFollow} A {gpuFollowers} B {gpuFacePush} skin-only {gpuPushSkinOnly} latest {gpuPushLatest} bind-tol {gpuPushBindTolerance} maxlift {gpuPushMaxLift*100:F1}cm hold {gpuPushHold} free-only {gpuPushFreeFacesOnly} spread {gpuPushSpread} gap {gpuFaceGap*1000:F0}mm",

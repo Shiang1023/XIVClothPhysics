@@ -1665,3 +1665,42 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(rp.Length!=dp.Length||rw[low].Length!=1||rw[low][0].Bone!=1||MathF.Abs(rw[low][0].Weight-1)>1e-5f||rw[coatVerts]!=ws[coatVerts])throw new Exception("rebind to pelvis");
     Console.WriteLine($"PASS leg-driven coat drape: {r.Summary}");
 }
+{
+    // 0.6.0: character export pieces.
+    var exRnd=new Random(7);
+    for(int exK=0;exK<50;exK++){
+        var exQ=Quaternion.Normalize(new Quaternion((float)exRnd.NextDouble()-.5f,(float)exRnd.NextDouble()-.5f,(float)exRnd.NextDouble()-.5f,(float)exRnd.NextDouble()-.5f));
+        var exBack=CharacterFbx.FromEulerXyzDegrees(CharacterFbx.EulerXyzDegrees(exQ));
+        var exV=new Vector3(.3f,-.7f,.5f);
+        if(Vector3.Distance(Vector3.Transform(exV,exQ),Vector3.Transform(exV,exBack))>1e-3f)throw new Exception("euler round trip");
+    }
+    var exRef=new GarmentSkinning.BonePose[]{new("n_root",-1,Vector3.Zero,Quaternion.Identity,Vector3.One),new("j_kosi",0,new(0,1,0),Quaternion.CreateFromAxisAngle(Vector3.UnitZ,.3f),Vector3.One)};
+    var exBind=GarmentSkinning.BindModel(exRef);
+    var exLocal=CharacterFbx.Local(exBind[1],exBind[0]);
+    if(Vector3.Distance(exLocal.T,new Vector3(0,1,0))>1e-5f)throw new Exception("bone local");
+    var exBones=exRef.Select((eb,ei)=>new FbxBone(eb.Name,eb.Parent,exBind[ei],eb.Position,eb.Rotation,eb.Scale)).ToList();
+    var exMesh=new FbxMesh("tri",[new(0,1,0),new(.1f,1,0),new(0,1.1f,0)],[Vector3.UnitZ,Vector3.UnitZ,Vector3.UnitZ],[new(0,0),new(1,0),new(0,1)],[0,1,2],
+        [[new(0,1f)],[new(0,.5f),new(1,.5f)],[new(1,1f)]],["j_kosi","n_root"],0);
+    var exFbx=CharacterFbx.Build([exMesh],exBones,[new FbxMaterial("mat","tex_base.png","tex_norm.png",Vector3.One)]);
+    if(exFbx.MissingWeights!=0||exFbx.Bytes.Length<1000||System.Text.Encoding.ASCII.GetString(exFbx.Bytes,0,18)!="Kaydara FBX Binary")throw new Exception("fbx build");
+    Console.WriteLine("FBXB64 "+Convert.ToBase64String(exFbx.Bytes));
+    var exPng=ImageExport.Png(2,1,[255,0,0,255,0,255,0,128]);
+    Console.WriteLine("PNGB64 "+Convert.ToBase64String(exPng));
+    var exDds=ImageExport.Dds(8,8,1,ImageExport.Block.Bc1,new byte[32]);
+    if(exDds.Length!=4+124+20+32)throw new Exception("exDds size "+exDds.Length);
+    // Hidden submesh (attribute 0b10 off) and a shape key replacing one index.
+    var exIdx=new[]{0,1,2,2,1,3};
+    ExportGeometry.ApplyShape(exIdx,[(1,4)],5);
+    var exVis=ExportGeometry.VisibleTriangles(exIdx,[new(0,3,0),new(3,3,2)],1,out int exHid);
+    if(exHid!=1||exVis.Length!=3||exVis[1]!=4)throw new Exception("visible/shape");
+    var exKeep=ExportGeometry.Compact(exVis,5,out var exCi);
+    if(exKeep.Length!=3||exCi.Max()!=2)throw new Exception("compact");
+    // Material texture list.
+    var exStrings=System.Text.Encoding.ASCII.GetBytes("chara/a_base.tex\0chara/a_norm.tex\0character.shpk\0");
+    var exMtrl=new byte[16+8+exStrings.Length];
+    BitConverter.GetBytes((ushort)exStrings.Length).CopyTo(exMtrl,8);BitConverter.GetBytes((ushort)34).CopyTo(exMtrl,10);exMtrl[12]=2;
+    BitConverter.GetBytes((ushort)0).CopyTo(exMtrl,16);BitConverter.GetBytes((ushort)17).CopyTo(exMtrl,20);exStrings.CopyTo(exMtrl,24);
+    var (exShpk,exTexs)=ExportFiles.ReadMaterial(exMtrl);
+    if(exShpk!="character.shpk"||exTexs.Length!=2||ExportFiles.Role(exTexs[0])!=ExportFiles.TextureRole.Diffuse||ExportFiles.Role(exTexs[1])!=ExportFiles.TextureRole.Normal)throw new Exception("exMtrl");
+    Console.WriteLine("PASS character export pieces (euler, fbx, exPng, exDds, shapes, submeshes, exMtrl)");
+}

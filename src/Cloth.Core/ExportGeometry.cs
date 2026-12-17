@@ -13,15 +13,15 @@ public static class ExportGeometry {
         var r=new Vector4[count];
         for(int i=0;i<count;i++){
             var s=vb.Slice(checked((int)(start+(long)i*stride+offset)),width);
-            float F(int k)=>BinaryPrimitives.ReadSingleLittleEndian(s[(4*k)..]);
-            float H(int k)=>(float)BitConverter.UInt16BitsToHalf(BinaryPrimitives.ReadUInt16LittleEndian(s[(2*k)..]));
             r[i]=type switch{
-                0=>new(F(0),0,0,0),1=>new(F(0),F(1),0,0),2=>new(F(0),F(1),F(2),0),3=>new(F(0),F(1),F(2),F(3)),
+                0=>new(F(s,0),0,0,0),1=>new(F(s,0),F(s,1),0,0),2=>new(F(s,0),F(s,1),F(s,2),0),3=>new(F(s,0),F(s,1),F(s,2),F(s,3)),
                 5=>new(s[0],s[1],s[2],s[3]),8=>new(s[0]/255f,s[1]/255f,s[2]/255f,s[3]/255f),
-                13=>new(H(0),H(1),0,0),_=>new(H(0),H(1),H(2),H(3))};
+                13=>new(H(s,0),H(s,1),0,0),_=>new(H(s,0),H(s,1),H(s,2),H(s,3))};
         }
         return r;
     }
+    static float F(ReadOnlySpan<byte> s,int k)=>BinaryPrimitives.ReadSingleLittleEndian(s[(4*k)..]);
+    static float H(ReadOnlySpan<byte> s,int k)=>(float)BitConverter.UInt16BitsToHalf(BinaryPrimitives.ReadUInt16LittleEndian(s[(2*k)..]));
     public static Vector3[] Normals(Vector4[] raw,int type){
         var r=new Vector3[raw.Length];
         for(int i=0;i<raw.Length;i++){
@@ -119,10 +119,14 @@ public static class ExportFiles {
         int strings=16+4*textures+4*uvSets+4*colorSets;
         if(strings+stringSize>b.Length)throw new ArgumentException("Material string table out of range");
         var table=b.Slice(strings,stringSize);
-        string Read(int o){if(o<0||o>=table.Length)return "";int e=table[o..].IndexOf((byte)0);return System.Text.Encoding.UTF8.GetString(e<0?table[o..]:table.Slice(o,e));}
         var list=new string[textures];
-        for(int i=0;i<textures;i++)list[i]=Read(U16(b,16+4*i));
-        return (Read(shaderOffset),list);
+        for(int i=0;i<textures;i++)list[i]=CString(table,U16(b,16+4*i));
+        return (CString(table,shaderOffset),list);
+    }
+    static string CString(ReadOnlySpan<byte> table,int o){
+        if(o<0||o>=table.Length)return "";
+        int e=table[o..].IndexOf((byte)0);
+        return System.Text.Encoding.UTF8.GetString(e<0?table[o..]:table.Slice(o,e));
     }
     public enum TextureRole{Other,Diffuse,Normal}
     public static TextureRole Role(string path){

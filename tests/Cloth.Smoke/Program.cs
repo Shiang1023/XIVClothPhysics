@@ -1704,3 +1704,24 @@ Console.WriteLine("PASS body skin surface: orientation vote, signed band, open e
     if(exShpk!="character.shpk"||exTexs.Length!=2||ExportFiles.Role(exTexs[0])!=ExportFiles.TextureRole.Diffuse||ExportFiles.Role(exTexs[1])!=ExportFiles.TextureRole.Normal)throw new Exception("exMtrl");
     Console.WriteLine("PASS character export pieces (euler, fbx, exPng, exDds, shapes, submeshes, exMtrl)");
 }
+{
+    // 0.6.1: colour table bake and normal conversion.
+    var ctStrings=System.Text.Encoding.ASCII.GetBytes("a_base.tex\0character.shpk\0");
+    int ctAdd=4,ctSet=2048;
+    var ctMtrl=new byte[16+ctStrings.Length+ctAdd+ctSet];
+    BitConverter.GetBytes((ushort)ctSet).CopyTo(ctMtrl,6);BitConverter.GetBytes((ushort)ctStrings.Length).CopyTo(ctMtrl,8);BitConverter.GetBytes((ushort)11).CopyTo(ctMtrl,10);ctMtrl[15]=(byte)ctAdd;
+    ctStrings.CopyTo(ctMtrl,16);int ctExtra=16+ctStrings.Length;ctMtrl[ctExtra]=0x4;ctMtrl[ctExtra+2]=0x53;
+    int ctOff=ctExtra+ctAdd;
+    void Row(int r,float red,float green,float blue){int o=ctOff+r*64;BitConverter.GetBytes(BitConverter.HalfToUInt16Bits((Half)red)).CopyTo(ctMtrl,o);BitConverter.GetBytes(BitConverter.HalfToUInt16Bits((Half)green)).CopyTo(ctMtrl,o+2);BitConverter.GetBytes(BitConverter.HalfToUInt16Bits((Half)blue)).CopyTo(ctMtrl,o+4);}
+    Row(2,1,0,0);Row(3,0,0,1);
+    var ct=ExportMaterialBake.ReadColorTable(ctMtrl);
+    if(ct==null||!ct.Dawntrail||ct.Diffuse.Length!=32||ct.Diffuse[2]!=new Vector3(1,0,0))throw new Exception("color table");
+    // id: pair 1 (R=17), G=0 -> row 2 (red); G=255 -> row 3 (blue).
+    var ctId=new ExportMaterialBake.Image(2,1,[17,0,0,255,17,255,0,255]);
+    var ctOut=ExportMaterialBake.BakeTable(ct,null,ctId,null);
+    if(ctOut.Rgba[0]!=255||ctOut.Rgba[2]!=0||ctOut.Rgba[4]!=0||ctOut.Rgba[6]!=255)throw new Exception("bake "+string.Join(",",ctOut.Rgba));
+    var ctN=ExportMaterialBake.NormalForUnity(new(1,1,[128,128,10,77]));
+    if(ctN.Rgba[2]<250||ctN.Rgba[3]!=255)throw new Exception("normal");
+    if(!ExportMaterialBake.UnityNormalMeta("x.png").Contains("textureType: 1"))throw new Exception("meta");
+    Console.WriteLine("PASS colour table bake, normal conversion");
+}

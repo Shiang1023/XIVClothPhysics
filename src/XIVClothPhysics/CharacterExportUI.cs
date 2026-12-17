@@ -44,6 +44,7 @@ public sealed partial class Plugin {
             var probe=new SkeletonProbe();probe.Sample(actor.Key.Address,includeSkin:true);
             if(probe.SkinReference.Length==0||probe.SkinCurrent.Length!=probe.SkinReference.Length)throw new InvalidOperationException(T("骨架讀取失敗：","Skeleton unavailable: ")+probe.Status+" | "+probe.SkinStatus);
             int race=SkeletonProbe.ActorRace(actor.Key.Address);
+            var colors=SkeletonProbe.SampleCustomizeColors(actor.Key.Address);
             Dictionary<string,string> resolve=new(StringComparer.OrdinalIgnoreCase);
             try{
                 var dict=pi.GetIpcSubscriber<ushort[],Dictionary<string,HashSet<string>>?[]>("Penumbra.GetGameObjectResourcePaths.V5").InvokeFunc(new[]{(ushort)actor.Key.Index});
@@ -56,11 +57,31 @@ public sealed partial class Plugin {
             exportFolder="";exportStatus=T($"讀取 {models.Length} 個模型…",$"Reading {models.Length} models...");
             exportTask=Task.Run(()=>{
                 try{
-                    var report=ExportCharacter(folder,name,models,reference,current,race,resolve,pose,textures);
+                    var report=ExportCharacter(folder,name,models,reference,current,race,resolve,pose,textures,colors);
                     exportFolder=folder;exportStatus=report;
                 }catch(Exception ex){exportStatus=T("匯出失敗：","Export failed: ")+ex.GetBaseException().Message;}
             });
         }catch(Exception ex){exportStatus=T("匯出失敗：","Export failed: ")+ex.GetBaseException().Message;}
+    }
+    sealed class ExportTextureServices{
+        [Dalamud.IoC.PluginService] public Dalamud.Plugin.Services.ITextureProvider Textures{get;set;}=null!;
+        [Dalamud.IoC.PluginService] public Dalamud.Plugin.Services.ITextureReadbackProvider Readback{get;set;}=null!;
+    }
+    ExportTextureServices? exportTextureServices;
+    // Decoded RGBA through Dalamud (the GPU decodes every block format the game uses).
+    ExportMaterialBake.Image? DecodeTexture(string gamePath,Dictionary<string,string> resolve,List<string> notes){
+        string actual=resolve.TryGetValue(gamePath.ToLowerInvariant(),out var a)?a:gamePath;
+        try{
+            if(exportTextureServices==null){var services=new ExportTextureServices();if(!pi.Inject(services))throw new InvalidOperationException("texture services unavailable");exportTextureServices=services;}
+            var shared=Path.IsPathRooted(actual)?exportTextureServices.Textures.GetFromFile(actual):exportTextureServices.Textures.GetFromGame(actual.Replace('\\','/').ToLowerInvariant());
+            using var wrap=shared.RentAsync().GetAwaiter().GetResult();
+            var (spec,raw)=exportTextureServices.Readback.GetRawImageAsync(wrap,new Dalamud.Interface.Textures.TextureModificationArgs{DxgiFormat=28},true).GetAwaiter().GetResult();
+            int w=spec.Width,h=spec.Height,pitch=spec.Pitch;
+            if(w<1||h<1||pitch<w*4||raw.Length<pitch*(h-1)+w*4)throw new InvalidOperationException($"unexpected readback {w}x{h} pitch {pitch}");
+            var rgba=new byte[w*h*4];
+            for(int y=0;y<h;y++)Buffer.BlockCopy(raw,y*pitch,rgba,y*w*4,w*4);
+            return new(w,h,rgba);
+        }catch(Exception ex){notes.Add($"{Path.GetFileName(gamePath)}: decode failed ({ex.GetBaseException().Message})");return null;}
     }
     byte[] ReadGameBytes(string gamePath,Dictionary<string,string> resolve){
         string actual=resolve.TryGetValue(gamePath.ToLowerInvariant(),out var a)?a:gamePath;
@@ -79,7 +100,7 @@ public sealed partial class Plugin {
     }
 
     string ExportCharacter(string folder,string name,SkeletonProbe.ExportModelSample[] models,GarmentSkinning.BonePose[] reference,GarmentSkinning.BonePose[] current,
-        int actorRace,Dictionary<string,string> resolve,bool pose,bool textures){
+        int actorRace,Dictionary<string,string> resolve,bool pose,bool textures,Vector4[]? colors){
         Directory.CreateDirectory(folder);
         var notes=new List<string>();
         // Skeleton, parents first.
@@ -110,41 +131,66 @@ public sealed partial class Plugin {
         var meshes=new List<FbxMesh>();var materials=new List<FbxMaterial>();
         var materialIndex=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
         var textureFiles=new Dictionary<string,string?>(StringComparer.OrdinalIgnoreCase);
-        int hiddenTotal=0,shapeTotal=0,texturesWritten=0,texturesDds=0;
-        string? Texture(string gamePath){
+        int hiddenTotal=0,shapeTotal=0,texturesWritten=0,texturesDds=0,colored=0;
+        // Raw copy for textures that cannot be decoded here (no baking for those).
+        string? RawTexture(string gamePath){
             if(!textures)return null;
             if(textureFiles.TryGetValue(gamePath,out var done))return done;
             string? file=null;
             try{
                 var bytes=ReadGameBytes(gamePath,resolve);var h=ExportFiles.ReadTexHeader(bytes);
                 string baseName=ExportGeometry.SafeName(Path.GetFileNameWithoutExtension(gamePath));
-                byte[]? rgba=null;
-                if(h.Format==ExportFiles.Bgra8&&bytes.Length>=80+h.Width*h.Height*4)rgba=ImageExport.BgraToRgba(bytes.AsSpan(80,h.Width*h.Height*4));
-                else try{
-                    var tex=Path.IsPathRooted(resolve.GetValueOrDefault(gamePath.ToLowerInvariant(),gamePath))?null:data.GetFile<TexFile>(resolve.GetValueOrDefault(gamePath.ToLowerInvariant(),gamePath).ToLowerInvariant());
-                    if(tex!=null&&tex.ImageData is {} img&&img.Length==h.Width*h.Height*4)rgba=ImageExport.BgraToRgba(img);
-                }catch{}
-                if(rgba!=null){file=baseName+".png";File.WriteAllBytes(Path.Combine(folder,file),ImageExport.Png(h.Width,h.Height,rgba));texturesWritten++;}
-                else if(ExportFiles.BlockFormat(h.Format) is {} block){file=baseName+".dds";File.WriteAllBytes(Path.Combine(folder,file),ImageExport.Dds(h.Width,h.Height,h.Mips,block,bytes.AsSpan(80)));texturesWritten++;texturesDds++;}
+                if(ExportFiles.BlockFormat(h.Format) is {} block){file=baseName+".dds";File.WriteAllBytes(Path.Combine(folder,file),ImageExport.Dds(h.Width,h.Height,h.Mips,block,bytes.AsSpan(80)));texturesWritten++;texturesDds++;}
                 else notes.Add($"{Path.GetFileName(gamePath)}: format 0x{h.Format:X4} not exported");
             }catch(Exception ex){notes.Add($"{Path.GetFileName(gamePath)}: {ex.GetBaseException().Message}");}
             textureFiles[gamePath]=file;return file;
         }
+        var decoded=new Dictionary<string,ExportMaterialBake.Image?>(StringComparer.OrdinalIgnoreCase);
+        ExportMaterialBake.Image? Decode(string? gamePath){
+            if(!textures||gamePath==null)return null;
+            if(decoded.TryGetValue(gamePath,out var done))return done;
+            var img=DecodeTexture(gamePath,resolve,notes);decoded[gamePath]=img;return img;
+        }
+        string Save(string name,ExportMaterialBake.Image img,bool normalMap=false){
+            string file=ExportGeometry.SafeName(name)+".png";
+            File.WriteAllBytes(Path.Combine(folder,file),ImageExport.Png(img.Width,img.Height,img.Rgba));texturesWritten++;
+            if(normalMap)File.WriteAllText(Path.Combine(folder,file+".meta"),ExportMaterialBake.UnityNormalMeta(file));
+            return file;
+        }
+        Vector3 Custom(int i,Vector3 fallback)=>colors!=null&&i<colors.Length?new(colors[i].X,colors[i].Y,colors[i].Z):fallback;
         int Material(string materialPath){
             string key=materialPath.Length>0?materialPath:"default";
             if(materialIndex.TryGetValue(key,out int existing))return existing;
+            string matName=ExportGeometry.SafeName(Path.GetFileNameWithoutExtension(key));
             string? diffuse=null,normal=null;var color=Vector3.One;
             if(materialPath.Length>0)try{
-                var (_,list)=ExportFiles.ReadMaterial(ReadGameBytes(materialPath,resolve));
-                foreach(var tex in list){
-                    var role=ExportFiles.Role(tex);
-                    var f=Texture(tex);
-                    if(role==ExportFiles.TextureRole.Diffuse)diffuse??=f;else if(role==ExportFiles.TextureRole.Normal)normal??=f;
+                var bytes=ReadGameBytes(materialPath,resolve);
+                var (shader,list)=ExportFiles.ReadMaterial(bytes);
+                var table=ExportMaterialBake.ReadColorTable(bytes);
+                string? basePath=list.FirstOrDefault(t=>ExportFiles.Role(t)==ExportFiles.TextureRole.Diffuse);
+                string? normalPath=list.FirstOrDefault(t=>ExportFiles.Role(t)==ExportFiles.TextureRole.Normal);
+                string? indexPath=list.FirstOrDefault(t=>Path.GetFileNameWithoutExtension(t).EndsWith("_id",StringComparison.OrdinalIgnoreCase));
+                string sh=shader.ToLowerInvariant();
+                var normalImg=Decode(normalPath);var baseImg=Decode(basePath);
+                if(normalImg is {} n)normal=Save(matName+"_normal",ExportMaterialBake.NormalForUnity(n),true);
+                else if(normalPath!=null)normal=RawTexture(normalPath);
+                if(sh.StartsWith("hair")){color=ExportMaterialBake.SrgbColor(Custom(3,new(.35f,.3f,.25f)));colored++;}
+                else if(sh.StartsWith("iris")){color=ExportMaterialBake.SrgbColor(Custom(6,new(.3f,.3f,.35f)));colored++;}
+                else if(sh.StartsWith("skin")){
+                    var skin=Custom(0,new(.8f,.6f,.5f));
+                    if(baseImg is {} b){diffuse=Save(matName+"_color",ExportMaterialBake.Tint(b,skin));colored++;}
+                    else color=ExportMaterialBake.SrgbColor(skin);
                 }
-                if(diffuse==null)color=new(.75f,.75f,.75f);   // hair/skin colours come from the character's customisation
+                else if(table!=null&&(baseImg!=null||normalImg!=null||indexPath!=null)){
+                    var indexImg=Decode(indexPath);
+                    if(baseImg!=null||indexImg!=null||normalImg!=null){diffuse=Save(matName+"_color",ExportMaterialBake.BakeTable(table,baseImg,indexImg,normalImg));colored++;}
+                }
+                else if(baseImg is {} b)diffuse=Save(matName+"_color",b);
+                if(diffuse==null&&basePath!=null&&baseImg==null)diffuse=RawTexture(basePath);
+                if(diffuse==null&&color==Vector3.One&&table==null)color=new(.75f,.75f,.75f);
             }catch(Exception ex){notes.Add($"{Path.GetFileName(materialPath)}: {ex.GetBaseException().Message}");}
             int index=materials.Count;
-            materials.Add(new(ExportGeometry.SafeName(Path.GetFileNameWithoutExtension(key)),diffuse,normal,color));
+            materials.Add(new(matName,diffuse,normal,color));
             materialIndex[key]=index;return index;
         }
 
@@ -229,8 +275,8 @@ public sealed partial class Plugin {
         if(meshes.Count==0)throw new InvalidOperationException(T("沒有可匯出的模型：","Nothing to export: ")+string.Join(" | ",notes));
         var result=CharacterFbx.Build(meshes,bones,materials);
         File.WriteAllBytes(Path.Combine(folder,name+".fbx"),result.Bytes);
-        string summary=T($"完成：{meshes.Count} 個網格、{bones.Count} 根骨頭、{materials.Count} 個材質、{texturesWritten} 張貼圖（DDS {texturesDds}）｜隱藏的部位 {hiddenTotal} 個三角面｜套用形狀鍵 {shapeTotal}",
-            $"Done: {meshes.Count} meshes, {bones.Count} bones, {materials.Count} materials, {texturesWritten} textures (DDS {texturesDds}) | hidden parts {hiddenTotal} triangles | shape keys applied {shapeTotal}");
+        string summary=T($"完成：{meshes.Count} 個網格、{bones.Count} 根骨頭、{materials.Count} 個材質、{texturesWritten} 張貼圖（DDS {texturesDds}，已上色 {colored} 個材質；角色顏色{(colors!=null?"已讀取":"讀取失敗")}）｜隱藏的部位 {hiddenTotal} 個三角面｜套用形狀鍵 {shapeTotal}",
+            $"Done: {meshes.Count} meshes, {bones.Count} bones, {materials.Count} materials, {texturesWritten} textures (DDS {texturesDds}, coloured materials {colored}; character colours {(colors!=null?"read":"unavailable")}) | hidden parts {hiddenTotal} triangles | shape keys applied {shapeTotal}");
         if(result.MissingWeights>0)summary+=T($"｜{result.MissingWeights} 個權重找不到骨頭",$" | {result.MissingWeights} weights without a bone");
         File.WriteAllText(Path.Combine(folder,"export-log.txt"),summary+"\n"+string.Join("\n",notes));
         if(notes.Count>0)summary+=T($"｜{notes.Count} 則備註（見 export-log.txt）",$" | {notes.Count} notes (see export-log.txt)");

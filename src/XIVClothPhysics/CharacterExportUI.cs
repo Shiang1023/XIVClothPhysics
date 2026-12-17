@@ -146,6 +146,7 @@ public sealed partial class Plugin {
             textureFiles[gamePath]=file;return file;
         }
         var decoded=new Dictionary<string,ExportMaterialBake.Image?>(StringComparer.OrdinalIgnoreCase);
+        var materialLog=new List<string>();var meshLog=new List<string>();
         ExportMaterialBake.Image? Decode(string? gamePath){
             if(!textures||gamePath==null)return null;
             if(decoded.TryGetValue(gamePath,out var done))return done;
@@ -171,6 +172,7 @@ public sealed partial class Plugin {
                 string? normalPath=list.FirstOrDefault(t=>ExportFiles.Role(t)==ExportFiles.TextureRole.Normal);
                 string? indexPath=list.FirstOrDefault(t=>Path.GetFileNameWithoutExtension(t).EndsWith("_id",StringComparison.OrdinalIgnoreCase));
                 string sh=shader.ToLowerInvariant();
+                materialLog.Add($"{matName}: {shader} | table {(table==null?"none":$"{table.Diffuse.Length} rows")} | "+string.Join(", ",list.Select(Path.GetFileName)));
                 var normalImg=Decode(normalPath);var baseImg=Decode(basePath);
                 if(normalImg is {} n)normal=Save(matName+"_normal",ExportMaterialBake.NormalForUnity(n),true);
                 else if(normalPath!=null)normal=RawTexture(normalPath);
@@ -189,6 +191,7 @@ public sealed partial class Plugin {
                 if(diffuse==null&&basePath!=null&&baseImg==null)diffuse=RawTexture(basePath);
                 if(diffuse==null&&color==Vector3.One&&table==null)color=new(.75f,.75f,.75f);
             }catch(Exception ex){notes.Add($"{Path.GetFileName(materialPath)}: {ex.GetBaseException().Message}");}
+            materialLog.Add($"    -> colour {diffuse??"(none)"}, normal {normal??"(none)"}, tint {color.X:F2},{color.Y:F2},{color.Z:F2}");
             int index=materials.Count;
             materials.Add(new(matName,diffuse,normal,color));
             materialIndex[key]=index;return index;
@@ -262,11 +265,12 @@ public sealed partial class Plugin {
                         var sub=file.Submeshes[s];subs.Add(new((int)(sub.IndexOffset-m.StartIndex),(int)sub.IndexCount,sub.AttributeIndexMask));
                     }
                     var visible=ExportGeometry.VisibleTriangles(indices,subs,sample.AttributeMask,out int hidden);hiddenTotal+=hidden;
-                    if(visible.Length==0)continue;
+                    if(visible.Length==0){meshLog.Add($"{slotName}_m{id}: fully hidden ({hidden} tri), attributes 0x{sample.AttributeMask:X}, submesh masks "+string.Join("/",subs.Select(x=>$"0x{x.AttributeMask:X}")));continue;}
                     if(deform!=null&&weights!=null)try{points=RacialDeformer.KeepCoincident(points,GarmentSkinning.DeformBind(points,weights,palette,deform));}catch(ArgumentException){}
                     var keep=ExportGeometry.Compact(visible,count,out var compactIndices);
                     string materialPath=m.MaterialIndex<sample.Materials.Length&&sample.Materials[m.MaterialIndex]!="unknown"?ResourceGamePath(sample.Materials[m.MaterialIndex]):"";
                     int material=Material(materialPath);
+                    meshLog.Add($"{slotName}_m{id}: {keep.Length} v / {compactIndices.Length/3} tri, hidden {hidden}, material {materials[material].Name}, attributes 0x{sample.AttributeMask:X}, shapes 0x{sample.ShapeMask:X}");
                     meshes.Add(new($"{slotName}_m{id}",ExportGeometry.Pick(points,keep),normals!=null?ExportGeometry.Pick(normals,keep):null,uvs!=null?ExportGeometry.Pick(uvs,keep):null,
                         compactIndices,weights!=null?ExportGeometry.Pick(weights,keep):null,palette,material));
                 }
@@ -278,7 +282,15 @@ public sealed partial class Plugin {
         string summary=T($"完成：{meshes.Count} 個網格、{bones.Count} 根骨頭、{materials.Count} 個材質、{texturesWritten} 張貼圖（DDS {texturesDds}，已上色 {colored} 個材質；角色顏色{(colors!=null?"已讀取":"讀取失敗")}）｜隱藏的部位 {hiddenTotal} 個三角面｜套用形狀鍵 {shapeTotal}",
             $"Done: {meshes.Count} meshes, {bones.Count} bones, {materials.Count} materials, {texturesWritten} textures (DDS {texturesDds}, coloured materials {colored}; character colours {(colors!=null?"read":"unavailable")}) | hidden parts {hiddenTotal} triangles | shape keys applied {shapeTotal}");
         if(result.MissingWeights>0)summary+=T($"｜{result.MissingWeights} 個權重找不到骨頭",$" | {result.MissingWeights} weights without a bone");
-        File.WriteAllText(Path.Combine(folder,"export-log.txt"),summary+"\n"+string.Join("\n",notes));
+        var colorNames=new[]{"skin","skin fresnel","lips","hair","hair fresnel","highlight","left eye","right eye","option"};
+        var log=new List<string>{summary,"","Character colours (linear):"};
+        if(colors!=null)for(int i=0;i<colors.Length&&i<colorNames.Length;i++)log.Add($"  {colorNames[i]}: {colors[i].X:F3}, {colors[i].Y:F3}, {colors[i].Z:F3}, {colors[i].W:F3}");
+        else log.Add("  unavailable");
+        log.Add("");log.Add("Models:");log.AddRange(models.Select(m=>$"  slot {m.Slot}: {ResourceGamePath(m.Name)} | materials: {string.Join(", ",m.Materials.Select(x=>Path.GetFileName(ResourceGamePath(x))))}"));
+        log.Add("");log.Add("Meshes:");log.AddRange(meshLog.Select(x=>"  "+x));
+        log.Add("");log.Add("Materials:");log.AddRange(materialLog.Select(x=>"  "+x));
+        log.Add("");log.Add("Notes:");log.AddRange(notes.Select(x=>"  "+x));
+        File.WriteAllText(Path.Combine(folder,"export-log.txt"),string.Join("\n",log));
         if(notes.Count>0)summary+=T($"｜{notes.Count} 則備註（見 export-log.txt）",$" | {notes.Count} notes (see export-log.txt)");
         return summary;
     }
